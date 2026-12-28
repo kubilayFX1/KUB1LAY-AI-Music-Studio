@@ -24,7 +24,7 @@ target_sources(EngineTest PRIVATE Tests/EngineTest.cpp Source/Plugin.cpp)
 target_compile_definitions(EngineTest PRIVATE ${DEFS} JucePlugin_Name="Test")
 target_link_libraries(EngineTest PRIVATE juce::juce_audio_utils)
 add_executable(CoreModelTest)
-target_sources(CoreModelTest PRIVATE Tests/CoreModelTest.cpp Source/Core/ProjectModel.cpp Source/Core/ProjectJson.cpp)
+target_sources(CoreModelTest PRIVATE Tests/CoreModelTest.cpp Source/Core/ProjectModel.cpp Source/Core/ProjectJson.cpp Source/IO/MidiFileIO.cpp)
 target_compile_features(CoreModelTest PRIVATE cxx_std_17)
 target_link_libraries(CoreModelTest PRIVATE juce::juce_core juce::juce_audio_basics)
 
