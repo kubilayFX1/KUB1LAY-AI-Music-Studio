@@ -1,4 +1,4 @@
-name: Windows VST3
+name: Windows Build
 on: [push, workflow_dispatch]
 jobs:
   build:
@@ -12,4 +12,9 @@ jobs:
         with:
           name: KUB1LAY-VST3-Windows
           path: build/Studio_artefacts/Release/VST3
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KUB1LAY-Desktop-Windows
+          path: build/StudioDesktop_artefacts/Release/
           if-no-files-found: error
