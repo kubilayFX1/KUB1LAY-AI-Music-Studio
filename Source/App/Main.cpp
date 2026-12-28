@@ -1,5 +1,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 #include "../Core/ProjectModel.h"
+#include "../Core/ProjectJson.h"
+#include "../IO/MidiFileIO.h"
 
 using namespace juce;
 namespace core = kubilay::core;
@@ -19,6 +21,11 @@ public:
         addAndMakeVisible(pianoRollButton);
         addAndMakeVisible(addTrackButton);
         addAndMakeVisible(addNoteButton);
+        addAndMakeVisible(saveButton);
+        addAndMakeVisible(openButton);
+        addAndMakeVisible(importMidiButton);
+        addAndMakeVisible(exportMidiButton);
+        addAndMakeVisible(statusLabel);
         addAndMakeVisible(tempoSlider);
         addAndMakeVisible(tempoLabel);
 
@@ -26,11 +33,22 @@ public:
         pianoRollButton.setButtonText("PIANO ROLL");
         addTrackButton.setButtonText("+ TRACK");
         addNoteButton.setButtonText("+ NOTE");
+        saveButton.setButtonText("SAVE");
+        openButton.setButtonText("OPEN");
+        importMidiButton.setButtonText("IMPORT MIDI");
+        exportMidiButton.setButtonText("EXPORT MIDI");
+        statusLabel.setText("Ready", dontSendNotification);
+        statusLabel.setColour(Label::textColourId, Colour(0xff858ba8));
+        statusLabel.setFont(FontOptions(11.0f));
 
         arrangementButton.onClick = [this] { pianoMode = false; updateButtons(); repaint(); };
         pianoRollButton.onClick = [this] { pianoMode = true; updateButtons(); repaint(); };
         addTrackButton.onClick = [this] { addTrack(); };
         addNoteButton.onClick = [this] { addNote(); };
+        saveButton.onClick = [this] { chooseSaveProject(); };
+        openButton.onClick = [this] { chooseOpenProject(); };
+        importMidiButton.onClick = [this] { chooseImportMidi(); };
+        exportMidiButton.onClick = [this] { chooseExportMidi(); };
 
         tempoSlider.setRange(50.0, 200.0, 1.0);
         tempoSlider.setValue(project.tempoBpm);
@@ -142,6 +160,11 @@ public:
         pianoRollButton.setBounds(168, 78, 112, 34);
         addTrackButton.setBounds(getWidth() - 310, 78, 92, 34);
         addNoteButton.setBounds(getWidth() - 210, 78, 82, 34);
+        saveButton.setBounds(30, 116, 72, 28);
+        openButton.setBounds(108, 116, 72, 28);
+        importMidiButton.setBounds(186, 116, 104, 28);
+        exportMidiButton.setBounds(296, 116, 104, 28);
+        statusLabel.setBounds(412, 116, getWidth() - 442, 28);
         tempoLabel.setBounds(getWidth() - 430, 29, 42, 24);
         tempoSlider.setBounds(getWidth() - 390, 24, 190, 30);
     }
@@ -173,6 +196,96 @@ public:
     }
 
 private:
+    void showStatus(const String& message)
+    {
+        statusLabel.setText(message, dontSendNotification);
+    }
+
+    void reportError(const String& message)
+    {
+        showStatus("Error: " + message);
+        AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon,
+            "KUB1LAY AI Music Studio", message);
+    }
+
+    void chooseSaveProject()
+    {
+        chooser = std::make_unique<FileChooser>("Save KUB1LAY project",
+            File::getSpecialLocation(File::userDocumentsDirectory).getChildFile("Untitled.kub1lay"), "*.kub1lay");
+        chooser->launchAsync(FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles,
+            [this](const FileChooser& fc)
+            {
+                auto file = fc.getResult();
+                if (file == File{}) return;
+                if (!file.hasFileExtension("kub1lay")) file = file.withFileExtension(".kub1lay");
+                if (!file.replaceWithText(core::projectToJson(project)))
+                    reportError("Project file could not be written.");
+                else showStatus("Saved: " + file.getFileName());
+            });
+    }
+
+    void chooseOpenProject()
+    {
+        chooser = std::make_unique<FileChooser>("Open KUB1LAY project",
+            File::getSpecialLocation(File::userDocumentsDirectory), "*.kub1lay;*.json");
+        chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
+            [this](const FileChooser& fc)
+            {
+                const auto file = fc.getResult();
+                if (file == File{}) return;
+                core::Project candidate;
+                std::string error;
+                if (!core::projectFromJson(file.loadFileAsString(), candidate, error))
+                { reportError("Could not open project: " + String(error)); return; }
+                project = std::move(candidate);
+                tempoSlider.setValue(project.tempoBpm, dontSendNotification);
+                showStatus("Opened: " + file.getFileName());
+                repaint();
+            });
+    }
+
+    void chooseImportMidi()
+    {
+        chooser = std::make_unique<FileChooser>("Import MIDI file",
+            File::getSpecialLocation(File::userDocumentsDirectory), "*.mid;*.midi");
+        chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
+            [this](const FileChooser& fc)
+            {
+                const auto file = fc.getResult();
+                if (file == File{}) return;
+                MemoryBlock bytes;
+                if (!file.loadFileAsData(bytes)) { reportError("MIDI file could not be read."); return; }
+                core::Project candidate;
+                std::string error;
+                if (!core::importMidiFile(bytes.getData(), bytes.getSize(), candidate, error))
+                { reportError("MIDI import failed: " + String(error)); return; }
+                project = std::move(candidate);
+                tempoSlider.setValue(project.tempoBpm, dontSendNotification);
+                showStatus("Imported MIDI: " + file.getFileName());
+                repaint();
+            });
+    }
+
+    void chooseExportMidi()
+    {
+        chooser = std::make_unique<FileChooser>("Export MIDI file",
+            File::getSpecialLocation(File::userDocumentsDirectory).getChildFile("KUB1LAY.mid"), "*.mid");
+        chooser->launchAsync(FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles,
+            [this](const FileChooser& fc)
+            {
+                auto file = fc.getResult();
+                if (file == File{}) return;
+                if (!file.hasFileExtension("mid")) file = file.withFileExtension(".mid");
+                MemoryBlock bytes;
+                std::string error;
+                if (!core::exportMidiFile(project, bytes, error))
+                { reportError("MIDI export failed: " + String(error)); return; }
+                if (!file.replaceWithData(bytes.getData(), bytes.getSize()))
+                    reportError("MIDI file could not be written.");
+                else showStatus("Exported MIDI: " + file.getFileName());
+            });
+    }
+
     void updateButtons()
     {
         arrangementButton.setColour(TextButton::buttonColourId,
@@ -224,8 +337,10 @@ private:
     core::Project project;
     bool pianoMode = false;
     TextButton arrangementButton, pianoRollButton, addTrackButton, addNoteButton;
+    TextButton saveButton, openButton, importMidiButton, exportMidiButton;
     Slider tempoSlider;
-    Label tempoLabel;
+    Label tempoLabel, statusLabel;
+    std::unique_ptr<FileChooser> chooser;
 };
 
 class StudioWindow final : public DocumentWindow
