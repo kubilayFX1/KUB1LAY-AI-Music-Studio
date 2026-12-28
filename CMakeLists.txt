@@ -14,7 +14,7 @@ juce_add_plugin(Studio
   IS_SYNTH TRUE
   NEEDS_MIDI_INPUT TRUE
   VST3_CATEGORIES Instrument Synth)
-target_sources(Studio PRIVATE Source/Plugin.cpp)
+target_sources(Studio PRIVATE Source/Plugin.cpp Source/Core/ProjectModel.cpp)
 set(DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_compile_definitions(Studio PUBLIC ${DEFS})
 target_link_libraries(Studio PRIVATE juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
@@ -23,5 +23,10 @@ juce_add_console_app(EngineTest)
 target_sources(EngineTest PRIVATE Tests/EngineTest.cpp Source/Plugin.cpp)
 target_compile_definitions(EngineTest PRIVATE ${DEFS} JucePlugin_Name="Test")
 target_link_libraries(EngineTest PRIVATE juce::juce_audio_utils)
-enable_testing()
+juce_add_console_app(CoreModelTest)
+target_sources(CoreModelTest PRIVATE Tests/CoreModelTest.cpp Source/Core/ProjectModel.cpp)
+target_compile_features(CoreModelTest PRIVATE cxx_std_17)
+
+ enable_testing()
 add_test(NAME engine COMMAND EngineTest)
+add_test(NAME core_model COMMAND CoreModelTest)
