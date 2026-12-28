@@ -2,6 +2,7 @@
 #include "../Core/ProjectModel.h"
 
 using namespace juce;
+namespace core = kubilay::core;
 
 namespace
 {
