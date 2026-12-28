@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ProjectModel.h"
+#include "../Core/ProjectModel.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 
 namespace kubilay::core {
