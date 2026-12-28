@@ -1,6 +1,6 @@
 #include "ProjectJson.h"
 
-#include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace kubilay::core {
@@ -95,11 +95,19 @@ bool readNumber(const juce::var& value, const char* name, double& out) {
 }
 
 bool readInt64(const juce::var& value, const char* name, std::int64_t& out) {
-    double number = 0.0;
-    if (!readNumber(value, name, number) ||
-        number < static_cast<double>(std::numeric_limits<std::int64_t>::min()) ||
-        number > static_cast<double>(std::numeric_limits<std::int64_t>::max()) ||
-        number != static_cast<double>(static_cast<std::int64_t>(number))) return false;
+    juce::var field;
+    if (!hasObjectProperty(value, name, field)) return false;
+    if (field.isInt() || field.isInt64()) {
+        out = static_cast<juce::int64>(field);
+        return true;
+    }
+    if (!field.isDouble()) return false;
+    const double number = static_cast<double>(field);
+    // JSON doubles cannot exactly represent every 64-bit integer. Reject values
+    // outside the exact-integer range instead of silently corrupting tick positions.
+    constexpr double exactIntegerLimit = 9007199254740991.0;
+    if (!std::isfinite(number) || std::abs(number) > exactIntegerLimit ||
+        std::trunc(number) != number) return false;
     out = static_cast<std::int64_t>(number);
     return true;
 }
@@ -195,7 +203,7 @@ bool parseAsset(const juce::var& value, Asset& asset) {
 
 juce::String projectToJson(const Project& project) {
     auto root = object();
-    set(root, "schemaVersion", juce::var(static_cast<int>(project.schemaVersion)));
+    set(root, "schemaVersion", juce::var(static_cast<juce::int64>(project.schemaVersion)));
     set(root, "id", stringArray(project.id));
     set(root, "name", stringArray(project.name));
     set(root, "tempoBpm", juce::var(project.tempoBpm));
@@ -203,7 +211,7 @@ juce::String projectToJson(const Project& project) {
     set(meter, "numerator", juce::var(static_cast<int>(project.timeSignature.numerator)));
     set(meter, "denominator", juce::var(static_cast<int>(project.timeSignature.denominator)));
     set(root, "timeSignature", meter);
-    set(root, "ppq", juce::var(static_cast<int>(project.ppq)));
+    set(root, "ppq", juce::var(static_cast<juce::int64>(project.ppq)));
 
     juce::Array<juce::var> tracks, sections, assets;
     for (const auto& track : project.tracks) tracks.add(trackToVar(track));
@@ -253,7 +261,7 @@ bool projectFromJson(const juce::String& json, Project& destination, std::string
     }
     candidate.ppq = static_cast<std::uint32_t>(ppq);
     candidate.timeSignature.numerator = static_cast<std::uint16_t>(numerator);
-    candidate.timeSignature.denominator = static_cast<std::uint16_t>(std::min(denominator, 65535));
+    candidate.timeSignature.denominator = static_cast<std::uint16_t>(denominator);
 
     for (const auto& item : *tracks) {
         Track track;
