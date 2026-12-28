@@ -1,5 +1,6 @@
 #include "../Source/Core/ProjectModel.h"
 #include "../Source/Core/ProjectJson.h"
+#include "../Source/IO/MidiFileIO.h"
 
 #include <iostream>
 #include <string>
@@ -104,6 +105,31 @@ int main() {
     unsupported.schemaVersion = Project::currentSchemaVersion + 1;
     check(!projectFromJson(projectToJson(unsupported), restored, jsonError),
           "unsupported schema version is rejected");
+
+
+    // Standard MIDI File round-trip for tempo, track identity and note events.
+    juce::MemoryBlock midiBytes;
+    std::string midiError;
+    check(exportMidiFile(project, midiBytes, midiError), "valid project exports to Standard MIDI File");
+    Project midiRestored;
+    check(importMidiFile(midiBytes.getData(), midiBytes.getSize(), midiRestored, midiError),
+          "Standard MIDI File imports successfully");
+    check(midiRestored.tracks.size() == 1 &&
+          midiRestored.tracks[0].clips.size() == 1 &&
+          midiRestored.tracks[0].clips[0].notes.size() == 1,
+          "MIDI track and note structure survives round-trip");
+    if (!midiRestored.tracks.empty() && !midiRestored.tracks[0].clips.empty() &&
+        !midiRestored.tracks[0].clips[0].notes.empty()) {
+        const auto& importedNote = midiRestored.tracks[0].clips[0].notes[0];
+        check(importedNote.noteNumber == 64 && importedNote.velocity == 110 &&
+              importedNote.lengthTicks == 480,
+              "MIDI pitch, velocity and duration survive round-trip");
+    }
+    Project unchangedAfterMidiFailure = midiRestored;
+    check(!importMidiFile(nullptr, 0, midiRestored, midiError), "empty MIDI input is rejected");
+    check(midiRestored.id == unchangedAfterMidiFailure.id &&
+          midiRestored.tracks.size() == unchangedAfterMidiFailure.tracks.size(),
+          "failed MIDI import leaves destination unchanged");
 
     if (failures != 0) {
         std::cerr << failures << " project model test(s) failed.\n";
