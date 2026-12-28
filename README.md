@@ -1,32 +1,36 @@
-# KUB1LAY AI Music Studio (0.1.0, Faz 1)
+# KUB1LAY AI MUSIC STUDIO
 
-FL Studio için C++/JUCE VST3 enstrümanı.
+A hybrid music-production product: a standalone desktop studio is the primary application, with a companion FL Studio VST3 for focused integration and standard MIDI/WAV exchange.
 
-## Durum
-Çalışan: MIDI girişi, 16 sesli stereo testere dalgası synth, filtre/atak/sönüm/ses, ekran klavyesi, ayar kaydetme.
-Henüz YOK: piano roll, MIDI içe/dışa aktarma, eklenti/ses taraması, üreticiler, analiz, enstrüman tanıma,
-stem ayırma, düzenleme motoru, efektler, AI asistan.
+## Current honest status
 
-## Plan
-1. Ses motoru ve VST3 (bu sürüm)
-2. Arayüz, piano roll, MIDI, oturum kaydı
-3. Eklenti/preset/örnek tarama ve eşleştirme
-4. Melodi, davul, bas/808 üreticileri
-5. Referans analizi ve enstrüman tanıma
-6. Düzenleme, ayrı kanallar, efektler
-7. Stem ayırma (örn. Demucs, harici model) ve AI asistan (harici API)
-8. Test, belge, son ZIP
+The existing VST3 remains an early JUCE prototype. It currently contains:
+- A basic internal synthesizer and MIDI input.
+- A four-row, 16-step pattern sequencer (MELODY, DRUMS, BASS, 808).
+- A deterministic starter pattern button, BPM control, Play/Stop, and master gain.
+- Basic host state persistence for the prototype's parameters and pattern.
 
-## Sınırlar
-- Eklenti, FL Studio'nun kanallarını veya FLEX'i yönetemez. Aktarım MIDI/WAV dosyalarıyla olur.
-- Başka VST3'leri içeride çalıştırmak için ayrıca bir hosting katmanı gerekir.
-- JUCE lisansı: AGPLv3 veya ticari JUCE lisansı. Satıştan önce karar verilmeli.
+It is **not** an AI music producer yet. It does not currently implement reference-song analysis, AI generation, plugin/preset scanning, a piano roll, MIDI file import/export, full arrangement, track mixer/effects, stem separation, or a complete project/session file.
 
-## Windows'ta derleme
-GitHub: dosyaları KUB1LAY-AI-Music-Studio deposuna yükleyin (.github klasörü dahil), Actions bitince
-`KUB1LAY-VST3-Windows` dosyasını indirin.
-Yerelde (Visual Studio C++, CMake, Git): `cmake -B build` ve `cmake --build build --config Release`
+## New foundation branch
 
-## Kurulum
-`.vst3` klasörünü `C:\Program Files\Common Files\VST3` içine kopyalayın. FL Studio: Options > Manage plugins >
-Find installed plugins. Sonra Channel Rack'ten ekleyin.
+The `architecture/hybrid-core-foundation` branch starts the architecture refactor without deleting the working prototype:
+- `docs/PRODUCT_SCOPE.md`: product decision and acceptance principles.
+- `docs/ARCHITECTURE.md`: module boundaries and threading rules.
+- `docs/PROJECT_FORMAT.md`: initial project data format.
+- `Source/Core/ProjectModel.*`: host/UI-independent project model and validation.
+- `Tests/CoreModelTest.cpp`: core model validation tests.
+
+## Product architecture
+
+1. Standalone desktop application owns project, arrangement, piano roll, mixer, analysis, AI workflows, and export.
+2. Companion VST3 provides DAW integration.
+3. Shared Core model represents tracks, clips, notes, sections, and assets.
+4. Analysis, plugin scanning, and AI work run off the real-time audio thread.
+5. FL Studio proprietary internals are not assumed to be controllable from a third-party plugin.
+
+## Build
+
+Windows CI builds the VST3 and runs the engine and core-model tests. A successful CI build does not by itself prove loading in FL Studio 2026; that requires a separate DAW smoke test.
+
+JUCE licensing must be reviewed before distribution or commercial release.
