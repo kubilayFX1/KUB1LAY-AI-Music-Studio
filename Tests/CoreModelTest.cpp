@@ -1,4 +1,5 @@
 #include "../Source/Core/ProjectModel.h"
+#include "../Source/Core/ProjectJson.h"
 
 #include <iostream>
 #include <string>
@@ -77,11 +78,38 @@ int main() {
     invalid.tracks[0].clips[0].notes[0].lengthTicks = 0x7fffffffffffffffLL;
     check(!validateProject(invalid).empty(), "oversized note length is rejected safely");
 
+
+    // JSON persistence: round-trip preserves project structure and rejects bad input atomically.
+    const auto json = projectToJson(project);
+    Project restored;
+    std::string jsonError;
+    check(projectFromJson(json, restored, jsonError), "valid project JSON loads");
+    check(validateProject(restored).empty(), "round-tripped project remains valid");
+    check(restored.id == project.id && restored.name == project.name, "project identity survives round-trip");
+    check(restored.tracks.size() == 1 && restored.tracks[0].clips.size() == 1,
+          "track and clip structure survives round-trip");
+    check(restored.tracks[0].clips[0].notes.size() == 1 &&
+          restored.tracks[0].clips[0].notes[0].noteNumber == 64,
+          "MIDI note data survives round-trip");
+    check(restored.sections.size() == 1 && restored.timeSignature.numerator == 4 &&
+          restored.timeSignature.denominator == 4 && restored.ppq == Project::defaultPpq,
+          "arrangement and timing data survives round-trip");
+
+    Project unchanged = restored;
+    check(!projectFromJson("{ invalid json", restored, jsonError), "malformed JSON is rejected");
+    check(restored.id == unchanged.id && restored.tracks.size() == unchanged.tracks.size(),
+          "failed load leaves destination unchanged");
+
+    auto unsupported = project;
+    unsupported.schemaVersion = Project::currentSchemaVersion + 1;
+    check(!projectFromJson(projectToJson(unsupported), restored, jsonError),
+          "unsupported schema version is rejected");
+
     if (failures != 0) {
         std::cerr << failures << " project model test(s) failed.\n";
         return 1;
     }
 
-    std::cout << "Core project model validation passed (9 checks).\n";
+    std::cout << "Core project model and JSON persistence checks passed.\n";
     return 0;
 }
