@@ -1,5 +1,6 @@
 #include "ProjectJson.h"
 
+#include <algorithm>
 #include <limits>
 
 namespace kubilay::core {
@@ -223,7 +224,7 @@ bool projectFromJson(const juce::String& json, Project& destination, std::string
     }
 
     Project candidate;
-    int schema = 0, ppq = 0;
+    int schema = 0, ppq = 0, numerator = 0;
     double tempo = 0.0;
     juce::var meter;
     const juce::Array<juce::var>* tracks = nullptr;
@@ -232,7 +233,7 @@ bool projectFromJson(const juce::String& json, Project& destination, std::string
     if (!readInt(root, "schemaVersion", schema) || schema < 0 ||
         !readString(root, "id", candidate.id) || !readString(root, "name", candidate.name) ||
         !readNumber(root, "tempoBpm", tempo) || !hasObjectProperty(root, "timeSignature", meter) ||
-        !readInt(meter, "numerator", ppq)) {
+        !readInt(meter, "numerator", numerator)) {
         error = "Project JSON is missing required fields or has invalid field types.";
         return false;
     }
@@ -246,12 +247,12 @@ bool projectFromJson(const juce::String& json, Project& destination, std::string
 
     candidate.schemaVersion = static_cast<std::uint32_t>(schema);
     candidate.tempoBpm = tempo;
-    if (ppq < 0 || denominator < 0) {
+    if (ppq < 0 || numerator < 0 || denominator < 0 || numerator > 65535 || denominator > 65535) {
         error = "Project JSON contains negative PPQ or time-signature values.";
         return false;
     }
     candidate.ppq = static_cast<std::uint32_t>(ppq);
-    candidate.timeSignature.numerator = static_cast<std::uint16_t>(std::min(ppq, 65535));
+    candidate.timeSignature.numerator = static_cast<std::uint16_t>(numerator);
     candidate.timeSignature.denominator = static_cast<std::uint16_t>(std::min(denominator, 65535));
 
     for (const auto& item : *tracks) {
