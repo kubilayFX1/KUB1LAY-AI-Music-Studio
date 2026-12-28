@@ -26,6 +26,7 @@ public:
         addAndMakeVisible(importMidiButton);
         addAndMakeVisible(exportMidiButton);
         addAndMakeVisible(statusLabel);
+        addAndMakeVisible(trackSelector);
         addAndMakeVisible(tempoSlider);
         addAndMakeVisible(tempoLabel);
 
@@ -40,6 +41,15 @@ public:
         statusLabel.setText("Ready", dontSendNotification);
         statusLabel.setColour(Label::textColourId, Colour(0xff858ba8));
         statusLabel.setFont(FontOptions(11.0f));
+        trackSelector.setTextWhenNothingSelected("Select track");
+        trackSelector.onChange = [this]
+        {
+            selectedTrackIndex = jlimit(0, jmax(0, (int)project.tracks.size() - 1),
+                                         trackSelector.getSelectedId() - 1);
+            selectedNoteIndex = -1;
+            repaint();
+        };
+        refreshTrackSelector();
 
         arrangementButton.onClick = [this] { pianoMode = false; updateButtons(); repaint(); };
         pianoRollButton.onClick = [this] { pianoMode = true; updateButtons(); repaint(); };
@@ -134,16 +144,42 @@ public:
             }
         }
 
-        if (pianoMode && !project.tracks.empty() && !project.tracks.front().clips.empty())
+        if (pianoMode && selectedTrackIndex >= 0 && selectedTrackIndex < (int)project.tracks.size())
         {
-            const auto& notes = project.tracks.front().clips.front().notes;
-            for (const auto& note : notes)
+            const auto& track = project.tracks[(size_t)selectedTrackIndex];
+            if (!track.clips.empty())
             {
-                const int y = top + (11 - (int)note.noteNumber % 12) * rowHeight;
-                const float x = (float)left + (float)note.startTick / (float)project.ppq * cellWidth;
-                const float w = jmax(5.0f, (float)note.lengthTicks / (float)project.ppq * cellWidth);
-                g.setColour(Colour(0xff9a76f5));
-                g.fillRoundedRectangle(x + 1.0f, (float)y + 3.0f, w - 2.0f, (float)rowHeight - 6.0f, 4.0f);
+                const auto& notes = track.clips.front().notes;
+                for (int i = 0; i < (int)notes.size(); ++i)
+                {
+                    const auto& note = notes[(size_t)i];
+                    const int y = top + (11 - (int)note.noteNumber % 12) * rowHeight;
+                    const float x = (float)left + (float)note.startTick / (float)project.ppq * cellWidth;
+                    const float w = jmax(7.0f, (float)note.lengthTicks / (float)project.ppq * cellWidth);
+                    g.setColour(i == selectedNoteIndex ? Colour(0xffe4d8ff) : Colour(0xff9a76f5));
+                    g.fillRoundedRectangle(x + 1.0f, (float)y + 3.0f, w - 2.0f, (float)rowHeight - 6.0f, 4.0f);
+                    if (i == selectedNoteIndex)
+                    {
+                        g.setColour(Colour(0xfff2efff));
+                        g.drawRoundedRectangle(x + 1.0f, (float)y + 3.0f, w - 2.0f, (float)rowHeight - 6.0f, 4.0f, 1.5f);
+                    }
+                }
+
+                const int velocityTop = top + 12 * rowHeight + 18;
+                g.setColour(Colour(0xffaab0ca));
+                g.setFont(FontOptions(11.0f, Font::bold));
+                g.drawText("VELOCITY", left, velocityTop, 90, 16, Justification::left);
+                g.setColour(Colour(0xff343b54));
+                g.drawHorizontalLine(velocityTop + 58, (float)left, (float)(left + gridWidth));
+                for (int i = 0; i < (int)notes.size(); ++i)
+                {
+                    const auto& note = notes[(size_t)i];
+                    const float x = (float)left + (float)note.startTick / (float)project.ppq * cellWidth;
+                    const float barHeight = (float)note.velocity * 0.48f;
+                    g.setColour(i == selectedNoteIndex ? Colour(0xffe4d8ff) : Colour(0xff7655c7));
+                    g.fillRoundedRectangle(x + 2.0f, (float)(velocityTop + 58) - barHeight,
+                                           9.0f, barHeight, 2.0f);
+                }
             }
         }
 
@@ -164,36 +200,135 @@ public:
         openButton.setBounds(108, 116, 72, 28);
         importMidiButton.setBounds(186, 116, 104, 28);
         exportMidiButton.setBounds(296, 116, 104, 28);
-        statusLabel.setBounds(412, 116, getWidth() - 442, 28);
+        trackSelector.setBounds(412, 116, 178, 28);
+        statusLabel.setBounds(600, 116, getWidth() - 630, 28);
+        trackSelector.setVisible(pianoMode);
         tempoLabel.setBounds(getWidth() - 430, 29, 42, 24);
         tempoSlider.setBounds(getWidth() - 390, 24, 190, 30);
     }
 
     void mouseDown(const MouseEvent& event) override
     {
-        if (!pianoMode || project.tracks.empty())
+        if (!pianoMode || selectedTrackIndex < 0 || selectedTrackIndex >= (int)project.tracks.size())
             return;
 
         constexpr int left = 190;
         constexpr int top = 170;
         constexpr int rowHeight = 28;
-        if (event.x < left || event.y < top)
+        const int gridWidth = jmax(1, getWidth() - left - 34);
+        if (event.x < left || event.x >= left + gridWidth || event.y < top)
             return;
+
+        auto& track = project.tracks[(size_t)selectedTrackIndex];
+        ensureClip(track);
+        auto& clip = track.clips.front();
+        const float cellWidth = (float)gridWidth / 32.0f;
+        const int velocityTop = top + 12 * rowHeight + 18;
+
+        if (event.y >= velocityTop && event.y <= velocityTop + 60)
+        {
+            int nearest = -1;
+            int nearestDistance = 14;
+            for (int i = 0; i < (int)clip.notes.size(); ++i)
+            {
+                const int noteX = left + (int)((double)clip.notes[(size_t)i].startTick /
+                                               (double)project.ppq * cellWidth);
+                const int distance = std::abs(event.x - noteX);
+                if (distance < nearestDistance) { nearest = i; nearestDistance = distance; }
+            }
+            if (nearest >= 0)
+            {
+                selectedNoteIndex = nearest;
+                dragMode = DragMode::Velocity;
+                updateVelocityFromY(clip.notes[(size_t)nearest], event.y, velocityTop);
+                repaint();
+            }
+            return;
+        }
 
         const int noteRow = (event.y - top) / rowHeight;
-        const int tick = ((event.x - left) * (int)project.ppq * 4) /
-                         jmax(1, getWidth() - left - 34);
-        if (noteRow < 0 || noteRow >= 12 || tick < 0)
+        if (noteRow < 0 || noteRow >= 12)
             return;
 
-        ensureClip(project.tracks.front());
-        auto& clip = project.tracks.front().clips.front();
+        selectedNoteIndex = -1;
+        for (int i = (int)clip.notes.size() - 1; i >= 0; --i)
+        {
+            const auto& note = clip.notes[(size_t)i];
+            const int noteY = top + (11 - (int)note.noteNumber % 12) * rowHeight;
+            const float noteX = (float)left + (float)note.startTick / (float)project.ppq * cellWidth;
+            const float noteW = jmax(7.0f, (float)note.lengthTicks / (float)project.ppq * cellWidth);
+            if (event.x >= noteX && event.x <= noteX + noteW &&
+                event.y >= noteY && event.y <= noteY + rowHeight)
+            {
+                selectedNoteIndex = i;
+                dragStartX = event.x;
+                dragStartY = event.y;
+                originalNote = note;
+                dragMode = event.x >= noteX + noteW - 9.0f ? DragMode::Resize : DragMode::Move;
+                repaint();
+                return;
+            }
+        }
+
+        const int tick = ((event.x - left) * (int)project.ppq * 4) / gridWidth;
         const int pitch = jlimit(48, 84, 72 - noteRow);
         clip.notes.push_back(core::Note{tick, (std::int64_t)project.ppq / 2,
                                         (std::uint8_t)pitch, 100, 1});
+        selectedNoteIndex = (int)clip.notes.size() - 1;
+        dragStartX = event.x;
+        dragStartY = event.y;
+        originalNote = clip.notes.back();
+        dragMode = DragMode::Move;
         clip.lengthTicks = jmax(clip.lengthTicks, (std::int64_t)tick + (std::int64_t)project.ppq / 2);
         repaint();
     }
+
+    void mouseDrag(const MouseEvent& event) override
+    {
+        if (dragMode == DragMode::None || selectedTrackIndex < 0 ||
+            selectedTrackIndex >= (int)project.tracks.size())
+            return;
+        auto& track = project.tracks[(size_t)selectedTrackIndex];
+        if (track.clips.empty() || selectedNoteIndex < 0 ||
+            selectedNoteIndex >= (int)track.clips.front().notes.size())
+            return;
+
+        auto& note = track.clips.front().notes[(size_t)selectedNoteIndex];
+        constexpr int left = 190;
+        constexpr int top = 170;
+        constexpr int rowHeight = 28;
+        const int gridWidth = jmax(1, getWidth() - left - 34);
+        const double ticksPerPixel = (double)project.ppq * 4.0 / (double)gridWidth;
+        const auto snap = [this](std::int64_t ticks)
+        {
+            const std::int64_t step = jmax(1, (int)project.ppq / 4);
+            return (ticks / step) * step;
+        };
+
+        if (dragMode == DragMode::Velocity)
+        {
+            updateVelocityFromY(note, event.y, top + 12 * rowHeight + 18);
+        }
+        else if (dragMode == DragMode::Move)
+        {
+            const auto delta = (std::int64_t)std::llround((event.x - dragStartX) * ticksPerPixel);
+            note.startTick = jmax((std::int64_t)0, snap(originalNote.startTick + delta));
+            const int rowDelta = (event.y - dragStartY) / rowHeight;
+            note.noteNumber = (std::uint8_t)jlimit(0, 127, (int)originalNote.noteNumber - rowDelta);
+        }
+        else if (dragMode == DragMode::Resize)
+        {
+            const auto delta = (std::int64_t)std::llround((event.x - dragStartX) * ticksPerPixel);
+            note.lengthTicks = jmax((std::int64_t)project.ppq / 16,
+                                    snap(jmax((std::int64_t)project.ppq / 16,
+                                              originalNote.lengthTicks + delta)));
+        }
+        auto& clip = track.clips.front();
+        clip.lengthTicks = jmax(clip.lengthTicks, note.startTick + note.lengthTicks);
+        repaint();
+    }
+
+    void mouseUp(const MouseEvent&) override { dragMode = DragMode::None; }
 
 private:
     void showStatus(const String& message)
@@ -238,6 +373,9 @@ private:
                 if (!core::projectFromJson(file.loadFileAsString(), candidate, error))
                 { reportError("Could not open project: " + String(error)); return; }
                 project = std::move(candidate);
+                selectedTrackIndex = 0;
+                selectedNoteIndex = -1;
+                refreshTrackSelector();
                 tempoSlider.setValue(project.tempoBpm, dontSendNotification);
                 showStatus("Opened: " + file.getFileName());
                 repaint();
@@ -260,6 +398,9 @@ private:
                 if (!core::importMidiFile(bytes.getData(), bytes.getSize(), candidate, error))
                 { reportError("MIDI import failed: " + String(error)); return; }
                 project = std::move(candidate);
+                selectedTrackIndex = 0;
+                selectedNoteIndex = -1;
+                refreshTrackSelector();
                 tempoSlider.setValue(project.tempoBpm, dontSendNotification);
                 showStatus("Imported MIDI: " + file.getFileName());
                 repaint();
@@ -286,8 +427,26 @@ private:
             });
     }
 
+    void refreshTrackSelector()
+    {
+        const int previous = selectedTrackIndex;
+        trackSelector.clear(dontSendNotification);
+        for (int i = 0; i < (int)project.tracks.size(); ++i)
+            trackSelector.addItem(String(project.tracks[(size_t)i].name), i + 1);
+        selectedTrackIndex = jlimit(0, jmax(0, (int)project.tracks.size() - 1), previous);
+        if (!project.tracks.empty())
+            trackSelector.setSelectedId(selectedTrackIndex + 1, dontSendNotification);
+    }
+
+    void updateVelocityFromY(core::Note& note, int y, int velocityTop)
+    {
+        const int velocity = jlimit(1, 127, (velocityTop + 58 - y) * 127 / 58);
+        note.velocity = (std::uint8_t)velocity;
+    }
+
     void updateButtons()
     {
+        trackSelector.setVisible(pianoMode);
         arrangementButton.setColour(TextButton::buttonColourId,
             pianoMode ? Colour(0xff252b40) : Colour(0xff7655c7));
         pianoRollButton.setColour(TextButton::buttonColourId,
@@ -301,6 +460,7 @@ private:
         track.name = name.toStdString();
         track.type = type;
         project.tracks.push_back(std::move(track));
+        refreshTrackSelector();
     }
 
     void addTrack()
@@ -334,8 +494,15 @@ private:
         repaint();
     }
 
+    enum class DragMode { None, Move, Resize, Velocity };
     core::Project project;
     bool pianoMode = false;
+    int selectedTrackIndex = 0;
+    int selectedNoteIndex = -1;
+    int dragStartX = 0, dragStartY = 0;
+    DragMode dragMode = DragMode::None;
+    core::Note originalNote;
+    ComboBox trackSelector;
     TextButton arrangementButton, pianoRollButton, addTrackButton, addNoteButton;
     TextButton saveButton, openButton, importMidiButton, exportMidiButton;
     Slider tempoSlider;
