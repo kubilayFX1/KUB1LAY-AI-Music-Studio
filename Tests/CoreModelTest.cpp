@@ -27,6 +27,7 @@ int main() {
     Clip clip;
     clip.id = "clip-1";
     clip.name = "Verse idea";
+    clip.lengthTicks = 480;
     clip.notes.push_back(Note{0, 480, 64, 110, 1});
     melody.clips.push_back(clip);
     project.tracks.push_back(melody);
