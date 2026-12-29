@@ -242,6 +242,23 @@ int main() {
             }
         }
     }
+    // Reference audio import: decode a real WAV file and validate metadata.
+    juce::AudioBuffer<float> importedReference;
+    kubilay::audio::AudioFileInfo importedInfo;
+    std::string importError;
+    check(kubilay::audio::decodeAudioFile(sampleFile, importedReference, importedInfo, importError),
+          "audio importer decodes a WAV reference file");
+    check(importedInfo.channelCount == 1 && importedInfo.sampleRate == 8000.0 &&
+          importedInfo.durationSeconds > 0.09 && importedInfo.durationSeconds < 0.11,
+          "audio importer reports source metadata accurately");
+    check(importedReference.getNumChannels() == 1 && importedReference.getNumSamples() == 800,
+          "audio importer retains decoded sample data");
+    juce::AudioBuffer<float> rejectedReference;
+    kubilay::audio::AudioFileInfo rejectedInfo;
+    check(!kubilay::audio::decodeAudioFile(sampleFolder.getChildFile("missing.wav"),
+          rejectedReference, rejectedInfo, importError) && !importError.empty(),
+          "audio importer rejects missing files with an error");
+
     const auto sampleScan = kubilay::audio::scanSampleLibrary(sampleFolder);
     check(sampleScan.error.empty(), "valid sample folder scans without error");
     check(sampleScan.samples.size() == 1, "sample scanner finds WAV audio");
