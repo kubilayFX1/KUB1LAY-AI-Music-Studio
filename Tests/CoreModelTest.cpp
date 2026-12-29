@@ -1,6 +1,7 @@
 #include "../Source/Core/ProjectModel.h"
 #include "../Source/Core/ProjectJson.h"
 #include "../Source/IO/MidiFileIO.h"
+#include "../Source/Audio/AudioEngine.h"
 
 #include <iostream>
 #include <string>
@@ -130,6 +131,46 @@ int main() {
     check(midiRestored.id == unchangedAfterMidiFailure.id &&
           midiRestored.tracks.size() == unchangedAfterMidiFailure.tracks.size(),
           "failed MIDI import leaves destination unchanged");
+
+    // Offline audio renderer: real samples, track mute and stereo pan.
+    juce::AudioBuffer<float> rendered;
+    std::string audioError;
+    check(kubilay::audio::renderProject(project, 8000.0, rendered, audioError),
+          "valid project renders to stereo audio");
+    check(rendered.getNumChannels() == 2 && rendered.getNumSamples() > 0,
+          "audio render creates a non-empty stereo buffer");
+    float peak = 0.0f;
+    for (int ch = 0; ch < rendered.getNumChannels(); ++ch)
+        for (int i = 0; i < rendered.getNumSamples(); ++i)
+            peak = std::max(peak, std::abs(rendered.getSample(ch, i)));
+    check(peak > 0.001f, "instrument track produces audible non-zero samples");
+
+    auto mutedProject = project;
+    mutedProject.tracks[0].muted = true;
+    juce::AudioBuffer<float> mutedRender;
+    check(kubilay::audio::renderProject(mutedProject, 8000.0, mutedRender, audioError),
+          "muted project renders");
+    float mutedPeak = 0.0f;
+    for (int ch = 0; ch < mutedRender.getNumChannels(); ++ch)
+        for (int i = 0; i < mutedRender.getNumSamples(); ++i)
+            mutedPeak = std::max(mutedPeak, std::abs(mutedRender.getSample(ch, i)));
+    check(mutedPeak < 0.000001f, "muted track contributes silence");
+
+    auto leftProject = project;
+    leftProject.tracks[0].pan = -1.0f;
+    juce::AudioBuffer<float> leftRender;
+    check(kubilay::audio::renderProject(leftProject, 8000.0, leftRender, audioError),
+          "hard-left project renders");
+    float rightPeak = 0.0f;
+    for (int i = 0; i < leftRender.getNumSamples(); ++i)
+        rightPeak = std::max(rightPeak, std::abs(leftRender.getSample(1, i)));
+    check(rightPeak < 0.000001f, "hard-left pan removes signal from right channel");
+
+    auto invalidAudioProject = project;
+    invalidAudioProject.tempoBpm = 0.0;
+    juce::AudioBuffer<float> rejectedRender;
+    check(!kubilay::audio::renderProject(invalidAudioProject, 8000.0, rejectedRender, audioError),
+          "audio renderer rejects invalid project data");
 
     if (failures != 0) {
         std::cerr << failures << " project model test(s) failed.\n";
