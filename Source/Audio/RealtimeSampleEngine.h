@@ -29,7 +29,7 @@ public:
     bool hasSample() const noexcept { return activeSample.load(std::memory_order_acquire) != nullptr; }
     void prepare(double sampleRate) noexcept;
     void reset() noexcept;
-    void processBlock(juce::AudioBuffer<float>& output, const juce::MidiBuffer& midi) noexcept;
+    void processBlock(juce::AudioBuffer<float>& output, const juce::MidiBuffer& midi, int midiChannel = 0) noexcept;
 
 private:
     struct SampleData
