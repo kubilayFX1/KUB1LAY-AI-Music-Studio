@@ -4,6 +4,7 @@
 #include "../IO/MidiFileIO.h"
 #include "../IO/WavFileIO.h"
 #include "../IO/AudioFileIO.h"
+#include "../IO/ProjectAssetIO.h"
 #include "../Audio/SampleLibrary.h"
 
 using namespace juce;
@@ -367,9 +368,29 @@ private:
                 auto file = fc.getResult();
                 if (file == File{}) return;
                 if (!file.hasFileExtension("kub1lay")) file = file.withFileExtension(".kub1lay");
-                if (!file.replaceWithText(core::projectToJson(project)))
+                auto candidate = project;
+                std::string assetError;
+                if (!kubilay::audio::copyProjectAssets(candidate,
+                        currentProjectFile.getParentDirectory(), file.getParentDirectory(), assetError)) {
+                    reportError("Project assets could not be copied: " + String(assetError));
+                    return;
+                }
+                if (referenceFile.existsAsFile()) {
+                    std::string importedAssetId;
+                    if (!kubilay::audio::importAudioReferenceIntoProject(
+                            referenceFile, file.getParentDirectory(), candidate,
+                            importedAssetId, assetError)) {
+                        reportError("Reference audio could not be stored in the project: " + String(assetError));
+                        return;
+                    }
+                }
+                if (!file.replaceWithText(core::projectToJson(candidate))) {
                     reportError("Project file could not be written.");
-                else showStatus("Saved: " + file.getFileName());
+                    return;
+                }
+                project = std::move(candidate);
+                currentProjectFile = file;
+                showStatus("Saved project and audio assets: " + file.getFileName());
             });
     }
 
@@ -387,6 +408,7 @@ private:
                 if (!core::projectFromJson(file.loadFileAsString(), candidate, error))
                 { reportError("Could not open project: " + String(error)); return; }
                 project = std::move(candidate);
+                currentProjectFile = file;
                 selectedTrackIndex = 0;
                 selectedNoteIndex = -1;
                 refreshTrackSelector();
@@ -630,6 +652,7 @@ private:
     ThreadPool importJobs{1};
     AudioBuffer<float> referenceAudio;
     File referenceFile;
+    File currentProjectFile;
     kubilay::audio::AudioFileInfo referenceInfo;
     std::vector<kubilay::audio::SampleAsset> sampleCatalog;
     Slider tempoSlider;

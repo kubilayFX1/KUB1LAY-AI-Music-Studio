@@ -1,4 +1,5 @@
 #include "../Source/IO/AudioFileIO.h"
+#include "../Source/IO/ProjectAssetIO.h"
 #include "../Source/Core/ProjectModel.h"
 #include "../Source/Core/ProjectJson.h"
 #include "../Source/IO/MidiFileIO.h"
@@ -257,6 +258,53 @@ int main() {
           "audio importer reports source metadata accurately");
     check(importedReference.getNumChannels() == 1 && importedReference.getNumSamples() == 800,
           "audio importer retains decoded sample data");
+
+    // Project asset persistence: copy imported audio into Assets and retain a
+    // stable project-relative reference that survives JSON serialization.
+    const auto assetProjectFolder = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                        .getChildFile("kub1lay_project_asset_test");
+    const auto relocatedProjectFolder = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                            .getChildFile("kub1lay_project_asset_relocated");
+    assetProjectFolder.deleteRecursively();
+    relocatedProjectFolder.deleteRecursively();
+    auto assetProject = project;
+    std::string persistedAssetId;
+    check(kubilay::audio::importAudioReferenceIntoProject(
+              sampleFile, assetProjectFolder, assetProject, persistedAssetId, importError),
+          "WAV reference is copied into the project Assets folder");
+    check(!persistedAssetId.empty() && assetProject.assets.size() == 1,
+          "persisted reference is registered as a project asset");
+    if (!assetProject.assets.empty()) {
+        const auto persistedFile = assetProjectFolder.getChildFile(assetProject.assets[0].relativePath);
+        check(persistedFile.existsAsFile() && persistedFile.getSize() == sampleFile.getSize(),
+              "project asset copy preserves the source file");
+        check(assetProject.assets[0].mediaType == "audio/wav" &&
+              !assetProject.assets[0].contentHash.empty(),
+              "project asset records media type and content hash");
+
+        std::string duplicateAssetId;
+        check(kubilay::audio::importAudioReferenceIntoProject(
+                  sampleFile, assetProjectFolder, assetProject, duplicateAssetId, importError),
+              "re-importing the same reference succeeds");
+        check(duplicateAssetId == persistedAssetId && assetProject.assets.size() == 1,
+              "identical reference audio reuses its asset instead of duplicating it");
+
+        Project assetRestored;
+        check(projectFromJson(projectToJson(assetProject), assetRestored, jsonError),
+              "project JSON stores and restores audio asset metadata");
+        check(assetRestored.assets.size() == 1 &&
+              assetRestored.assets[0].relativePath == assetProject.assets[0].relativePath &&
+              assetRestored.assets[0].contentHash == assetProject.assets[0].contentHash,
+              "audio asset identity and relative path survive project save/load");
+
+        check(kubilay::audio::copyProjectAssets(assetProject, assetProjectFolder,
+                                                relocatedProjectFolder, importError),
+              "project assets copy when saving into a different project folder");
+        check(relocatedProjectFolder.getChildFile(assetProject.assets[0].relativePath).existsAsFile(),
+              "relocated project contains its referenced audio asset");
+    }
+    assetProjectFolder.deleteRecursively();
+    relocatedProjectFolder.deleteRecursively();
     juce::AudioBuffer<float> rejectedReference;
     kubilay::audio::AudioFileInfo rejectedInfo;
     check(!kubilay::audio::decodeAudioFile(sampleFolder.getChildFile("missing.wav"),
