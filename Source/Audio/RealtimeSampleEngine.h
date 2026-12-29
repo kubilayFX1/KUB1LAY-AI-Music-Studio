@@ -17,6 +17,7 @@ class RealtimeSampleEngine
 {
 public:
     static constexpr int maximumVoices = 32;
+    static constexpr int maximumZones = 16;
     static constexpr std::uint64_t maximumSampleBytes = 256ull * 1024ull * 1024ull;
     static constexpr std::uint64_t maximumRetainedBytes = 512ull * 1024ull * 1024ull;
 
@@ -27,6 +28,8 @@ public:
     RealtimeSampleEngine& operator=(const RealtimeSampleEngine&) = delete;
 
     bool loadSample(const juce::File& file, int rootNote, std::string& error);
+    bool addSampleZone(const juce::File& file, int lowNote, int highNote, int rootNote, std::string& error);
+    int getZoneCount() const noexcept;
     void clearSample() noexcept;
     bool hasSample() const noexcept { return activeSample.load(std::memory_order_acquire) != nullptr; }
     void prepare(double sampleRate) noexcept;
@@ -40,6 +43,18 @@ private:
         juce::AudioBuffer<float> audio;
         double sampleRate = 44100.0;
         int rootNote = 60;
+    };
+
+    struct Zone
+    {
+        const SampleData* sample = nullptr;
+        int lowNote = 0;
+        int highNote = 127;
+    };
+    struct ZoneSet
+    {
+        std::array<Zone, maximumZones> zones{};
+        int count = 0;
     };
 
     struct Voice
@@ -60,10 +75,11 @@ private:
     void startVoice(int note, float velocity) noexcept;
     void stopVoice(int note) noexcept;
 
-    std::atomic<const SampleData*> activeSample{nullptr};
+    std::atomic<const ZoneSet*> activeZones{nullptr};
     std::atomic<bool> resetRequested{false};
     // Written only by loadSample()/clearSample() on a non-audio thread.
     std::vector<std::unique_ptr<SampleData>> retainedSamples;
+    std::vector<std::unique_ptr<ZoneSet>> retainedZoneSets;
     std::uint64_t retainedBytes = 0;
     std::array<Voice, maximumVoices> voices{};
     double outputSampleRate = 44100.0;
