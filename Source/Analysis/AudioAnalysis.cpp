@@ -81,7 +81,7 @@ AudioAnalysisResult analyzeAudio(const juce::AudioBuffer<float>& audio,
 
     const double framesPerSecond = sampleRate / static_cast<double>(analysisHopSize);
     const int minLag = juce::jmax(1, static_cast<int>(std::floor(framesPerSecond * 60.0 / maximumBpm)));
-    const int maxLag = juce::jmin(static_cast<int>(onset.size() / 2),
+    const int maxLag = juce::jmin(static_cast<int>(onset.size()) - 1,
                                   static_cast<int>(std::ceil(framesPerSecond * 60.0 / minimumBpm)));
     double bestScore = 0.0;
     double secondScore = 0.0;
