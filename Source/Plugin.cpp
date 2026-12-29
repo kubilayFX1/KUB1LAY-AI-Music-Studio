@@ -228,7 +228,10 @@ void StudioProcessor::processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer&
  // Keep headroom for generated events. If a host sends an unusually huge MIDI
  // block, preserve its input unchanged and skip only this block's sequencer notes.
  constexpr int sequencerEventReserveBytes = 4096;
- const bool hostMidiFits = midi.getNumBytes() <= (size_t)(sequencerMidiCapacityBytes-sequencerEventReserveBytes);
+ size_t hostMidiStorageBytes = 0;
+ for (const auto metadata : midi)
+  hostMidiStorageBytes += sizeof(int) * 2u + (size_t)metadata.numBytes;
+ const bool hostMidiFits = hostMidiStorageBytes <= (size_t)(sequencerMidiCapacityBytes-sequencerEventReserveBytes);
  if(runSequencer && hostMidiFits){
   sequencerRenderMidi.clear();
   sequencerRenderMidi.addEvents(midi,0,b.getNumSamples(),0);
