@@ -32,14 +32,21 @@ public:
     void toggleStep(int,int);
     bool isStepOn(int,int) const;
     void generatePattern();
+    struct SampleZoneAssignment { juce::String path; int low = 0; int high = 127; int root = 60; };
     bool loadInstrumentSample(int track, const juce::File& file, int rootNote, std::string& error) {
         if (track < 0 || track >= trackCount) { error = "Invalid instrument track."; return false; }
         const bool loaded = sampleEngines[static_cast<size_t>(track)].loadSample(file, rootNote, error);
-        if (loaded) { samplePaths[static_cast<size_t>(track)] = file.getFullPathName(); sampleRoots[static_cast<size_t>(track)] = rootNote; }
+        if (loaded) { sampleZones[static_cast<size_t>(track)].clear(); sampleZones[static_cast<size_t>(track)].push_back({file.getFullPathName(),0,127,rootNote}); }
         return loaded;
     }
+    bool addInstrumentSampleZone(int track, const juce::File& file, int low, int high, int root, std::string& error) {
+        if (track < 0 || track >= trackCount) { error = "Invalid instrument track."; return false; }
+        if (!sampleEngines[static_cast<size_t>(track)].addSampleZone(file,low,high,root,error)) return false;
+        sampleZones[static_cast<size_t>(track)].push_back({file.getFullPathName(),low,high,root});
+        return true;
+    }
     void clearInstrumentSample(int track) noexcept {
-        if (track >= 0 && track < trackCount) { sampleEngines[static_cast<size_t>(track)].clearSample(); samplePaths[static_cast<size_t>(track)].clear(); }
+        if (track >= 0 && track < trackCount) { sampleEngines[static_cast<size_t>(track)].clearSample(); sampleZones[static_cast<size_t>(track)].clear(); }
     }
     bool hasInstrumentSample(int track) const noexcept {
         return track >= 0 && track < trackCount && sampleEngines[static_cast<size_t>(track)].hasSample();
@@ -57,8 +64,7 @@ public:
 private:
     juce::Synthesiser synth;
     std::array<kubilay::audio::RealtimeSampleEngine, trackCount> sampleEngines;
-    std::array<juce::String, trackCount> samplePaths{};
-    std::array<int, trackCount> sampleRoots{{60,60,60,60}};
+    std::array<std::vector<SampleZoneAssignment>, trackCount> sampleZones{};
     std::array<std::array<std::atomic<bool>,stepCount>,trackCount> pattern;
     std::atomic<float> bpm{100.0f};
     std::atomic<bool> playing{false};
