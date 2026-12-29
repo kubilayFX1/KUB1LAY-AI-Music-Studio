@@ -31,7 +31,7 @@ public:
     bool addSampleZone(const juce::File& file, int lowNote, int highNote, int rootNote, std::string& error);
     int getZoneCount() const noexcept;
     void clearSample() noexcept;
-    bool hasSample() const noexcept { return activeSample.load(std::memory_order_acquire) != nullptr; }
+    bool hasSample() const noexcept { const auto* zones = activeZones.load(std::memory_order_acquire); return zones != nullptr && zones->count > 0; }
     void prepare(double sampleRate) noexcept;
     void reset() noexcept;
     void requestReset() noexcept { resetRequested.store(true, std::memory_order_release); }
