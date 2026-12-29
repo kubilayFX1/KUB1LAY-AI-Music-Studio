@@ -66,6 +66,23 @@ int main()
           combinedHostMidi.getNumEvents() == 1,
           "host MIDI and sequencer events render together without mutating host input");
 
+    // Stress the reserved MIDI area at a low sample rate, maximum tempo, and
+    // maximum pattern density across the full supported scratch-buffer range.
+    StudioProcessor denseSequencerProcessor;
+    denseSequencerProcessor.prepareToPlay(8000.0, 512);
+    denseSequencerProcessor.setBpm(200.0f);
+    for (int lane = 0; lane < StudioProcessor::trackCount; ++lane)
+        for (int step = 0; step < StudioProcessor::stepCount; ++step)
+            denseSequencerProcessor.toggleStep(lane, step);
+    denseSequencerProcessor.setPlaying(true);
+    juce::AudioBuffer<float> denseSequencerAudio(2, 65536);
+    juce::MidiBuffer denseHostMidi;
+    denseSequencerProcessor.processBlock(denseSequencerAudio, denseHostMidi);
+    check(denseSequencerAudio.getMagnitude(0, 0, 65536) > 0.001f &&
+          denseSequencerAudio.getMagnitude(1, 0, 65536) > 0.001f &&
+          denseHostMidi.isEmpty(),
+          "dense sequencer stays within reserved MIDI storage on a maximum-size block");
+
     // Real-time sampler: decode on the control thread, then render MIDI in fixed-size blocks.
     const auto fixtureFolder = juce::File::getSpecialLocation(juce::File::tempDirectory)
                                    .getChildFile("kub1lay_realtime_sampler_test");
