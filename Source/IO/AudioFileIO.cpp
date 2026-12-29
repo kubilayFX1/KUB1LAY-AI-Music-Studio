@@ -47,6 +47,12 @@ bool decodeAudioFile(const juce::File& file,
         return false;
     }
 
+    constexpr juce::int64 maximumDecodedSampleValues = 32LL * 1024LL * 1024LL; // 128 MiB of float PCM.
+    if (reader->lengthInSamples > maximumDecodedSampleValues / static_cast<juce::int64>(reader->numChannels)) {
+        error = "Decoded reference would exceed the 128 MiB memory limit.";
+        return false;
+    }
+
     const auto sampleCount = static_cast<int>(reader->lengthInSamples);
     juce::AudioBuffer<float> decoded(static_cast<int>(reader->numChannels), sampleCount);
     if (!reader->read(&decoded, 0, sampleCount, 0, true, true)) {
