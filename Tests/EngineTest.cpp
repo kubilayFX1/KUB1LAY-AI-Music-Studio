@@ -89,16 +89,40 @@ int main()
     sampler.clearSample();
     check(!sampler.hasSample(), "active sample can be disabled");
 
+    kubilay::audio::RealtimeSampleEngine zoneSampler;
+    std::string zoneError;
+    check(zoneSampler.addSampleZone(fixtureFile,48,59,57,zoneError),
+          "first note-range sample zone loads");
+    check(zoneSampler.addSampleZone(fixtureFile,60,72,69,zoneError),
+          "second note-range sample zone loads");
+    check(zoneSampler.getZoneCount()==2,"instrument stores two independent sample zones");
+    zoneSampler.prepare(8000.0);
+    juce::AudioBuffer<float> zoneBlock(2,512);
+    juce::MidiBuffer zoneMidi;
+    zoneMidi.addEvent(juce::MidiMessage::noteOn(1,69,0.8f),0);
+    zoneSampler.processBlock(zoneBlock,zoneMidi,1);
+    check(zoneBlock.getMagnitude(0,512)>0.01f,
+          "MIDI note selects the matching sample zone");
+    zoneBlock.clear();zoneMidi.clear();
+    zoneMidi.addEvent(juce::MidiMessage::noteOn(1,80,0.8f),0);
+    zoneSampler.processBlock(zoneBlock,zoneMidi,1);
+    check(zoneBlock.getMagnitude(0,512)==0.0f,
+          "notes outside all sample zones remain silent");
+
     StudioProcessor sourceProcessor;
     std::string processorLoadError;
     check(sourceProcessor.loadInstrumentSample(2, fixtureFile, 57, processorLoadError),
           "processor loads a sample into the selected independent lane");
+    check(sourceProcessor.addInstrumentSampleZone(2,fixtureFile,60,72,69,processorLoadError),
+          "processor adds a second sample zone to the same lane");
     juce::MemoryBlock processorState;
     sourceProcessor.getStateInformation(processorState);
     StudioProcessor restoredProcessor;
     restoredProcessor.setStateInformation(processorState.getData(), (int)processorState.getSize());
     check(restoredProcessor.hasInstrumentSample(2),
           "plugin state restores the assigned sample lane");
+    check(restoredProcessor.getInstrumentZoneCount(2)==2,
+          "plugin state restores every sample zone in the lane");
     fixtureFolder.deleteRecursively();
 
     auto* cutoff = p.params.getParameter ("cutoff");
