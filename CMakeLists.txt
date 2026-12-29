@@ -26,7 +26,7 @@ juce_add_gui_app(StudioDesktop
   PRODUCT_NAME "KUB1LAY AI Music Studio"
   COMPANY_NAME "KUB1LAY"
   VERSION "0.2.0")
-target_sources(StudioDesktop PRIVATE Source/App/Main.cpp Source/Audio/AudioEngine.cpp Source/Audio/SampleLibrary.cpp Source/Audio/SamplePlayer.cpp Source/Core/ProjectModel.cpp Source/Core/ProjectJson.cpp Source/IO/MidiFileIO.cpp Source/IO/WavFileIO.cpp Source/IO/AudioFileIO.cpp Source/IO/ProjectAssetIO.cpp Source/Analysis/AudioAnalysis.cpp)
+target_sources(StudioDesktop PRIVATE Source/App/Main.cpp Source/Audio/AudioEngine.cpp Source/Audio/SampleLibrary.cpp Source/Audio/SamplePlayer.cpp Source/Core/ProjectModel.cpp Source/Core/ProjectJson.cpp Source/IO/MidiFileIO.cpp Source/IO/WavFileIO.cpp Source/IO/AudioFileIO.cpp Source/IO/ProjectAssetIO.cpp)
 target_compile_definitions(StudioDesktop PRIVATE ${DEFS})
 target_link_libraries(StudioDesktop PRIVATE juce::juce_gui_extra juce::juce_audio_basics juce::juce_audio_formats juce::juce_cryptography juce::juce_recommended_config_flags)
 
