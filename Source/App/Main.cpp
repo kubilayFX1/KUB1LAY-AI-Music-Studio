@@ -456,6 +456,38 @@ private:
             });
     }
 
+    void chooseSampleFolder()
+    {
+        chooser = std::make_unique<FileChooser>("Choose a folder containing audio samples",
+            File::getSpecialLocation(File::userMusicDirectory), String(), true);
+        chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
+            [this](const FileChooser& fc)
+            {
+                const auto folder = fc.getResult();
+                if (folder == File{}) return;
+                showStatus("Scanning audio samples...");
+                const auto result = kubilay::audio::scanSampleLibrary(folder, 3000);
+                if (!result.error.empty())
+                {
+                    reportError(String(result.error));
+                    return;
+                }
+
+                sampleCatalog = result.samples;
+                String summary = "Found " + String((int)sampleCatalog.size()) +
+                                 " readable audio sample(s).";
+                if (result.filesExamined >= 3000)
+                    summary += "\\nScan limit reached (3,000 files).";
+                const int previewCount = jmin(8, (int)sampleCatalog.size());
+                for (int i = 0; i < previewCount; ++i)
+                    summary += "\\n- " + String(sampleCatalog[(size_t)i].name) +
+                               "  (" + String(sampleCatalog[(size_t)i].durationSeconds, 2) + " s)";
+                showStatus("Sample library: " + String((int)sampleCatalog.size()) + " audio files");
+                AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon,
+                    "KUB1LAY Sample Library", summary);
+            });
+    }
+
     void refreshTrackSelector()
     {
         const int previous = selectedTrackIndex;
