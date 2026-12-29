@@ -194,6 +194,9 @@ int main() {
     }
     const auto tempoAnalysis = kubilay::analysis::analyzeAudio(tempoFixture, 8000.0);
     check(tempoAnalysis.valid, "reference analyzer accepts valid audio");
+    if (tempoAnalysis.valid && !(tempoAnalysis.estimatedBpm > 115.0 && tempoAnalysis.estimatedBpm < 125.0))
+        std::cerr << "Tempo diagnostic: estimated=" << tempoAnalysis.estimatedBpm
+                  << " BPM, confidence=" << tempoAnalysis.bpmConfidence << '\n';
     check(tempoAnalysis.estimatedBpm > 115.0 && tempoAnalysis.estimatedBpm < 125.0,
           "reference analyzer estimates a 120 BPM pulse");
     check(tempoAnalysis.durationSeconds > 7.9 && tempoAnalysis.durationSeconds < 8.1,
