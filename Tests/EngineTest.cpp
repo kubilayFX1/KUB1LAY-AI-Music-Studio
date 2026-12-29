@@ -134,6 +134,13 @@ int main()
           "unassigned instrument lanes keep their built-in synth while another lane uses samples");
     fixtureFolder.deleteRecursively();
 
+    for(int lane=0;lane<4;++lane){
+        const auto suffix=juce::String(lane);
+        check(p.params.getParameter("attack"+suffix)!=nullptr,"lane has independent attack parameter");
+        check(p.params.getParameter("decay"+suffix)!=nullptr,"lane has independent decay parameter");
+        check(p.params.getParameter("sustain"+suffix)!=nullptr,"lane has independent sustain parameter");
+        check(p.params.getParameter("release"+suffix)!=nullptr,"lane has independent release parameter");
+    }
     auto* cutoff = p.params.getParameter ("cutoff");
     cutoff->setValueNotifyingHost (0.2f);
     juce::MemoryBlock state;
