@@ -67,6 +67,7 @@ int main()
     StudioProcessor panMixer;
     setParam(panMixer, "pan0", -1.0f);
     auto leftPannedAudio = renderNote(panMixer, 1, 69);
+    std::cout << "DEBUG pan0=" << panMixer.params.getRawParameterValue("pan0")->load() << " left=" << leftPannedAudio.getMagnitude(0, 512) << " right=" << leftPannedAudio.getMagnitude(1, 512) << '\n';
     check(leftPannedAudio.getMagnitude(0, 512) > 0.001f &&
           leftPannedAudio.getMagnitude(1, 512) < 0.000001f,
           "hard-left pan routes lane audio to left channel");
