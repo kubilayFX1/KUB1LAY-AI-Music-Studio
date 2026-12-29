@@ -29,6 +29,60 @@ int main()
     // Real-time sampler: decode on the control thread, then render MIDI in fixed-size blocks.
     const auto fixtureFolder = juce::File::getSpecialLocation(juce::File::tempDirectory)
                                    .getChildFile("kub1lay_realtime_sampler_test");
+
+    // Mixer routing: independent mute, solo, level and pan must affect real lane audio.
+    auto setParam = [](StudioProcessor& processor, const juce::String& id, float value) {
+        if (auto* parameter = processor.params.getParameter(id))
+            parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
+    };
+    auto renderNote = [](StudioProcessor& processor, int channel, int note) {
+        processor.prepareToPlay(44100.0, 512);
+        juce::AudioBuffer<float> audio(2, 512);
+        juce::MidiBuffer events;
+        events.addEvent(juce::MidiMessage::noteOn(channel, note, 0.9f), 0);
+        processor.processBlock(audio, events);
+        return audio;
+    };
+    StudioProcessor mixerBaseline;
+    auto baselineAudio = renderNote(mixerBaseline, 1, 69);
+    const float baselineLeft = baselineAudio.getMagnitude(0, 512);
+    const float baselineRight = baselineAudio.getMagnitude(1, 512);
+    check(baselineLeft > 0.001f && baselineRight > 0.001f,
+          "mixer baseline produces audio on melody lane");
+
+    StudioProcessor mutedMixer;
+    setParam(mutedMixer, "mute0", 1.0f);
+    auto mutedAudio = renderNote(mutedMixer, 1, 69);
+    check(mutedAudio.getMagnitude(0, 512) < 0.000001f &&
+          mutedAudio.getMagnitude(1, 512) < 0.000001f,
+          "mute control silences its lane");
+
+    StudioProcessor levelMixer;
+    setParam(levelMixer, "volume0", 0.25f);
+    auto quietAudio = renderNote(levelMixer, 1, 69);
+    check(quietAudio.getMagnitude(0, 512) < baselineLeft * 0.36f &&
+          quietAudio.getMagnitude(0, 512) > baselineLeft * 0.20f,
+          "track volume control scales lane output");
+
+    StudioProcessor panMixer;
+    setParam(panMixer, "pan0", -1.0f);
+    auto leftPannedAudio = renderNote(panMixer, 1, 69);
+    check(leftPannedAudio.getMagnitude(0, 512) > 0.001f &&
+          leftPannedAudio.getMagnitude(1, 512) < 0.000001f,
+          "hard-left pan routes lane audio to left channel");
+
+    StudioProcessor soloMixer;
+    setParam(soloMixer, "solo1", 1.0f);
+    juce::AudioBuffer<float> soloAudio(2, 512);
+    juce::MidiBuffer soloMidi;
+    soloMidi.addEvent(juce::MidiMessage::noteOn(1, 69, 0.9f), 0);
+    soloMidi.addEvent(juce::MidiMessage::noteOn(2, 72, 0.9f), 0);
+    soloMixer.prepareToPlay(44100.0, 512);
+    soloMixer.processBlock(soloAudio, soloMidi);
+    check(soloAudio.getMagnitude(0, 512) < 0.000001f &&
+          soloAudio.getMagnitude(1, 512) < 0.000001f,
+          "solo excludes non-solo lanes from the mix");
+
     fixtureFolder.deleteRecursively();
     fixtureFolder.createDirectory();
     const auto fixtureFile = fixtureFolder.getChildFile("sample.wav");
