@@ -2,6 +2,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <array>
 #include <atomic>
+#include "Audio/RealtimeSampleEngine.h"
 
 class StudioProcessor : public juce::AudioProcessor
 {
@@ -30,6 +31,8 @@ public:
     void toggleStep(int,int);
     bool isStepOn(int,int) const;
     void generatePattern();
+    bool loadInstrumentSample(const juce::File& file, int rootNote, std::string& error) { return sampleEngine.loadSample(file, rootNote, error); }
+    void clearInstrumentSample() noexcept { sampleEngine.clearSample(); }
     void setPlaying(bool);
     bool isPlaying() const { return playing.load(); }
     void setBpm(float v) { bpm.store(juce::jlimit(50.0f,200.0f,v)); }
@@ -38,6 +41,7 @@ public:
     juce::AudioProcessorValueTreeState params;
 private:
     juce::Synthesiser synth;
+    kubilay::audio::RealtimeSampleEngine sampleEngine;
     std::array<std::array<std::atomic<bool>,stepCount>,trackCount> pattern;
     std::atomic<float> bpm{100.0f};
     std::atomic<bool> playing{false};
