@@ -26,6 +26,18 @@ int main()
         check (b.getMagnitude (0, 512) == 0.0f, "no stuck note after note-off");
     }
 
+    // A host may occasionally send a block larger than its advertised maximum.
+    // Scratch buffers are prepared ahead of time and the active range must still render.
+    StudioProcessor oversizedBlockProcessor;
+    oversizedBlockProcessor.prepareToPlay(44100.0, 512);
+    juce::AudioBuffer<float> oversizedAudio(2, 4096);
+    juce::MidiBuffer oversizedMidi;
+    oversizedMidi.addEvent(juce::MidiMessage::noteOn(1, 69, 0.9f), 0);
+    oversizedBlockProcessor.processBlock(oversizedAudio, oversizedMidi);
+    check(oversizedAudio.getMagnitude(0, 0, 4096) > 0.001f &&
+          oversizedAudio.getMagnitude(1, 0, 4096) > 0.001f,
+          "oversized host blocks still render every mixer lane");
+
     // Real-time sampler: decode on the control thread, then render MIDI in fixed-size blocks.
     const auto fixtureFolder = juce::File::getSpecialLocation(juce::File::tempDirectory)
                                    .getChildFile("kub1lay_realtime_sampler_test");
