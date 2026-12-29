@@ -98,6 +98,7 @@ int main()
     check(zoneSampler.getZoneCount()==2,"instrument stores two independent sample zones");
     zoneSampler.prepare(8000.0);
     juce::AudioBuffer<float> zoneBlock(2,512);
+    zoneBlock.clear();
     juce::MidiBuffer zoneMidi;
     zoneMidi.addEvent(juce::MidiMessage::noteOn(1,69,0.8f),0);
     zoneSampler.processBlock(zoneBlock,zoneMidi,1);
@@ -105,6 +106,7 @@ int main()
           "MIDI note selects the matching sample zone");
     zoneBlock.clear();zoneMidi.clear();
     zoneMidi.addEvent(juce::MidiMessage::noteOn(1,80,0.8f),0);
+    zoneSampler.requestReset();
     zoneSampler.processBlock(zoneBlock,zoneMidi,1);
     check(zoneBlock.getMagnitude(0,512)==0.0f,
           "notes outside all sample zones remain silent");
