@@ -3,6 +3,8 @@
 #include "../Source/IO/MidiFileIO.h"
 #include "../Source/Audio/AudioEngine.h"
 
+#include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <string>
 
