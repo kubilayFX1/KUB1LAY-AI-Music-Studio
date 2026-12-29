@@ -23,20 +23,13 @@ SampleScanResult scanSampleLibrary(const juce::File& root, std::size_t maximumFi
         return result;
     }
 
-    juce::Array<juce::File> files;
-    root.findChildFiles(files, juce::File::findFiles, true);
-    std::sort(files.begin(), files.end(), [](const juce::File& a, const juce::File& b) {
-        return a.getFullPathName().compareIgnoreCase(b.getFullPathName()) < 0;
-    });
-
     juce::AudioFormatManager formats;
     formats.registerBasicFormats();
 
-    for (const auto& file : files) {
-        if (result.filesExamined >= maximumFiles)
-            break;
+    juce::DirectoryIterator iterator(root, true, "*", juce::File::findFiles);
+    while (iterator.next() && result.filesExamined < maximumFiles) {
+        const auto file = iterator.getFile();
         ++result.filesExamined;
-
         const auto extension = extensionOf(file);
         if (extension != "wav" && extension != "wave" && extension != "aif" &&
             extension != "aiff" && extension != "flac" && extension != "ogg")
