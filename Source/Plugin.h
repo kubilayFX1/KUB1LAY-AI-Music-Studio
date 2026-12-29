@@ -2,6 +2,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <array>
 #include <atomic>
+#include <string>
 #include "Audio/RealtimeSampleEngine.h"
 
 class StudioProcessor : public juce::AudioProcessor
