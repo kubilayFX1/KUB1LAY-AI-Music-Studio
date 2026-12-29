@@ -140,7 +140,7 @@ StudioProcessor::StudioProcessor():AudioProcessor(BusesProperties().withOutput("
 }
 void StudioProcessor::prepareToPlay(double sr,int){currentSampleRate=sr;for(auto& laneSynth:synths)laneSynth.setCurrentPlaybackSampleRate(sr);for(auto& engine:sampleEngines)engine.prepare(sr);samplesUntilStep=0;}
 void StudioProcessor::releaseResources(){for(auto& laneSynth:synths)laneSynth.allNotesOff(0,false);for(auto& engine:sampleEngines)engine.reset();}
-void StudioProcessor::reset(){synth.allNotesOff(0,false);for(auto& engine:sampleEngines)engine.requestReset();samplesUntilStep=0;}
+void StudioProcessor::reset(){for(auto& laneSynth:synths)laneSynth.allNotesOff(0,false);for(auto& engine:sampleEngines)engine.requestReset();samplesUntilStep=0;}
 void StudioProcessor::toggleStep(int t,int s){if(t>=0&&t<4&&s>=0&&s<16)pattern[(size_t)t][(size_t)s].store(!pattern[(size_t)t][(size_t)s].load());}
 bool StudioProcessor::isStepOn(int t,int s)const{return t>=0&&t<4&&s>=0&&s<16?pattern[(size_t)t][(size_t)s].load():false;}
 void StudioProcessor::setPlaying(bool v){playing.store(v);if(v){playhead.store(0);samplesUntilStep=0;}else {for(auto& laneSynth:synths)laneSynth.allNotesOff(0,true);for(auto& engine:sampleEngines)engine.requestReset();}}
