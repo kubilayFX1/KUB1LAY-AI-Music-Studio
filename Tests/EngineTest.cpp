@@ -1,4 +1,5 @@
 #include "../Source/Plugin.h"
+#include "../Source/Audio/RealtimeSampleEngine.h"
 #include <iostream>
 
 static int failures = 0;
@@ -24,6 +25,56 @@ int main()
         for (int i = 0; i < (int) (sr * 2 / 512); ++i) p.processBlock (b, m);
         check (b.getMagnitude (0, 512) == 0.0f, "no stuck note after note-off");
     }
+
+    // Real-time sampler: decode on the control thread, then render MIDI in fixed-size blocks.
+    const auto fixtureFolder = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                   .getChildFile("kub1lay_realtime_sampler_test");
+    fixtureFolder.deleteRecursively();
+    fixtureFolder.createDirectory();
+    const auto fixtureFile = fixtureFolder.getChildFile("sample.wav");
+    {
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::FileOutputStream> stream(fixtureFile.createOutputStream());
+        if (stream) {
+            std::unique_ptr<juce::AudioFormatWriter> writer(
+                wav.createWriterFor(stream.release(), 8000.0, 1u, 16, juce::StringPairArray(), 0));
+            if (writer) {
+                juce::AudioBuffer<float> fixture(1, 1600);
+                for (int i = 0; i < fixture.getNumSamples(); ++i)
+                    fixture.setSample(0, i, 0.4f * std::sin(2.0 * juce::MathConstants<double>::pi * 220.0 * i / 8000.0));
+                writer->writeFromAudioSampleBuffer(fixture, 0, fixture.getNumSamples());
+            }
+        }
+    }
+    kubilay::audio::RealtimeSampleEngine sampler;
+    std::string samplerError;
+    check(sampler.loadSample(fixtureFile, 57, samplerError), "real-time sampler decodes sample off the audio thread");
+    sampler.prepare(8000.0);
+    juce::AudioBuffer<float> sampleBlock(2, 512);
+    sampleBlock.clear();
+    juce::MidiBuffer sampleMidi;
+    sampleMidi.addEvent(juce::MidiMessage::noteOn(1, 57, 0.9f), 0);
+    sampler.processBlock(sampleBlock, sampleMidi);
+    check(sampleBlock.getMagnitude(0, 512) > 0.01f &&
+          sampleBlock.getMagnitude(1, 512) > 0.01f,
+          "real-time sampler renders MIDI-triggered stereo audio");
+    sampleBlock.clear();
+    sampleMidi.clear();
+    sampleMidi.addEvent(juce::MidiMessage::noteOff(1, 57), 0);
+    sampler.processBlock(sampleBlock, sampleMidi);
+    check(sampleBlock.getMagnitude(0, 512) > 0.0f,
+          "MIDI note-off starts a release tail");
+    sampleBlock.clear();
+    for (int i = 0; i < 8; ++i) {
+        juce::MidiBuffer emptyMidi;
+        sampler.processBlock(sampleBlock, emptyMidi);
+    }
+    check(sampleBlock.getMagnitude(0, 512) == 0.0f,
+          "released sample voice does not remain stuck");
+    sampler.clearSample();
+    check(!sampler.hasSample(), "active sample can be disabled");
+    fixtureFolder.deleteRecursively();
+
     auto* cutoff = p.params.getParameter ("cutoff");
     cutoff->setValueNotifyingHost (0.2f);
     juce::MemoryBlock state;
