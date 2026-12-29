@@ -158,6 +158,27 @@ void StudioProcessor::processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer&
  b.applyGain(*params.getRawParameterValue("gain"));
 }
 juce::AudioProcessorEditor* StudioProcessor::createEditor(){return new Editor(*this);}
-void StudioProcessor::getStateInformation(juce::MemoryBlock& d){auto st=params.copyState();for(int t=0;t<4;++t)for(int s=0;s<16;++s)st.setProperty("p"+juce::String(t)+"_"+juce::String(s),isStepOn(t,s),nullptr);st.setProperty("bpm",getBpm(),nullptr);if(auto x=st.createXml())copyXmlToBinary(*x,d);}
-void StudioProcessor::setStateInformation(const void* data,int size){if(auto x=getXmlFromBinary(data,size))if(x->hasTagName(params.state.getType())){auto st=juce::ValueTree::fromXml(*x);params.replaceState(st);setBpm((float)st.getProperty("bpm",100.0));for(int t=0;t<4;++t)for(int s=0;s<16;++s)pattern[(size_t)t][(size_t)s].store((bool)st.getProperty("p"+juce::String(t)+"_"+juce::String(s),false));}}
+void StudioProcessor::getStateInformation(juce::MemoryBlock& d){
+ auto st=params.copyState();
+ for(int t=0;t<4;++t){
+  for(int step=0;step<16;++step)st.setProperty("p"+juce::String(t)+"_"+juce::String(step),isStepOn(t,step),nullptr);
+  st.setProperty("samplePath"+juce::String(t),samplePaths[(size_t)t],nullptr);
+  st.setProperty("sampleRoot"+juce::String(t),sampleRoots[(size_t)t],nullptr);
+ }
+ st.setProperty("bpm",getBpm(),nullptr);
+ if(auto x=st.createXml())copyXmlToBinary(*x,d);
+}
+void StudioProcessor::setStateInformation(const void* data,int size){
+ if(auto x=getXmlFromBinary(data,size))if(x->hasTagName(params.state.getType())){
+  auto st=juce::ValueTree::fromXml(*x);params.replaceState(st);setBpm((float)st.getProperty("bpm",100.0));
+  for(int t=0;t<4;++t){
+   for(int step=0;step<16;++step)pattern[(size_t)t][(size_t)step].store((bool)st.getProperty("p"+juce::String(t)+"_"+juce::String(step),false));
+   const juce::String path=st.getProperty("samplePath"+juce::String(t),juce::String{}).toString();
+   const int root=(int)st.getProperty("sampleRoot"+juce::String(t),60);
+   if(path.isNotEmpty() && juce::File(path).existsAsFile()){
+    std::string error;loadInstrumentSample(t,juce::File(path),root,error);
+   }else clearInstrumentSample(t);
+  }
+ }
+}
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter(){return new StudioProcessor();}
