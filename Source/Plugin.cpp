@@ -84,7 +84,7 @@ struct Editor:juce::AudioProcessorEditor,juce::Timer {
     });
   };
   addAndMakeVisible(sampleButton);
-  sampleStatus.setText("NO SAMPLE LOADED  •  ROOT NOTE C4",juce::dontSendNotification);
+  sampleStatus.setText("NO SAMPLE LOADED  •  ROOT MIDI 60",juce::dontSendNotification);
   sampleStatus.setColour(juce::Label::textColourId,juce::Colour(0xff9295b5));
   addAndMakeVisible(sampleStatus);
 
