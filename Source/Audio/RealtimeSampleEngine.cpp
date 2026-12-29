@@ -98,8 +98,8 @@ void RealtimeSampleEngine::stopVoice(int note) noexcept
     constexpr int releaseLength = 2400; // 50 ms at 48 kHz, scaled below.
     for (auto& voice : voices) {
         if (voice.active && voice.note == note && voice.releaseSamples < 0) {
-            voice.releaseSamples = juce::jmax(1, static_cast<int>(
-                std::round(outputSampleRate * (releaseLength / 48000.0))));
+            voice.releaseSamples = juce::jmax(1, static_cast<int>(std::round(outputSampleRate * (releaseLength / 48000.0))));
+            voice.releaseStep = 1.0f / static_cast<float>(voice.releaseSamples);
         }
     }
 }
@@ -157,7 +157,7 @@ void RealtimeSampleEngine::processBlock(juce::AudioBuffer<float>& output,
             float release = 1.0f;
             if (voice.releaseSamples >= 0) {
                 release = voice.releaseGain;
-                voice.releaseGain -= 1.0f / static_cast<float>(voice.releaseSamples);
+                voice.releaseGain -= voice.releaseStep;
                 if (voice.releaseGain <= 0.0f) {
                     voice.active = false;
                     continue;
