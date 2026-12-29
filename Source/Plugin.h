@@ -69,6 +69,8 @@ public:
 private:
     std::array<juce::Synthesiser, trackCount> synths;
     std::array<juce::AudioBuffer<float>, trackCount> laneBuffers;
+    juce::MidiBuffer sequencerRenderMidi;
+    static constexpr int sequencerMidiCapacityBytes = 65536;
     std::array<kubilay::audio::RealtimeSampleEngine, trackCount> sampleEngines;
     std::array<std::vector<SampleZoneAssignment>, trackCount> sampleZones{};
     std::array<std::atomic<float>*,trackCount> trackVolumeParams{},trackPanParams{},trackMuteParams{},trackSoloParams{};
