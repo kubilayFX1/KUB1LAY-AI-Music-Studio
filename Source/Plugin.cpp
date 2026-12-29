@@ -207,6 +207,8 @@ void StudioProcessor::prepareToPlay(double sr,int maxBlock){
  constexpr int scratchCapacity=65536;
  const int preparedCapacity=juce::jmax(juce::jmax(1,maxBlock),scratchCapacity);
  for(auto& lane:laneBuffers)lane.setSize(2,preparedCapacity,false,false,true);
+ // Reserve MIDI storage before audio starts; processBlock never grows this buffer.
+ sequencerRenderMidi.ensureSize(sequencerMidiCapacityBytes);
  samplesUntilStep=0;
 }
 void StudioProcessor::releaseResources(){for(auto& laneSynth:synths)laneSynth.allNotesOff(0,false);for(auto& engine:sampleEngines)engine.reset();}
@@ -221,16 +223,27 @@ void StudioProcessor::generatePattern(){
 }
 void StudioProcessor::processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer& midi){
  juce::ScopedNoDenormals noDenormals;b.clear();
- if(playing.load()){double len=currentSampleRate*60.0/(double)bpm.load()/4.0;
+ const juce::MidiBuffer* renderMidi = &midi;
+ const bool runSequencer = playing.load();
+ // Keep headroom for generated events. If a host sends an unusually huge MIDI
+ // block, preserve its input unchanged and skip only this block's sequencer notes.
+ constexpr int sequencerEventReserveBytes = 4096;
+ const bool hostMidiFits = midi.getNumBytes() <= (size_t)(sequencerMidiCapacityBytes-sequencerEventReserveBytes);
+ if(runSequencer && hostMidiFits){
+  sequencerRenderMidi.clear();
+  sequencerRenderMidi.addEvents(midi,0,b.getNumSamples(),0);
+  renderMidi = &sequencerRenderMidi;
+ }
+ if(runSequencer){double len=currentSampleRate*60.0/(double)bpm.load()/4.0;
   for(int i=0;i<b.getNumSamples();++i){if(samplesUntilStep<=0){int s=playhead.load()%16;int off=juce::jmin(b.getNumSamples()-1,i+(int)(len*0.45));
    int notes[4]={60+(s%7)+((s%4==0)?12:0),s%4==0?120:(s%4==2?122:121),36+(s%3)*5,36+(s%2)*12};
-   for(int t=0;t<4;++t)if(pattern[(size_t)t][(size_t)s].load()){float vel=t==Drums?0.85f:t==Sub808?0.95f:0.72f;midi.addEvent(juce::MidiMessage::noteOn(t+1,notes[t],vel),i);midi.addEvent(juce::MidiMessage::noteOff(t+1,notes[t]),off);}
+   if(hostMidiFits)for(int t=0;t<4;++t)if(pattern[(size_t)t][(size_t)s].load()){float vel=t==Drums?0.85f:t==Sub808?0.95f:0.72f;sequencerRenderMidi.addEvent(juce::MidiMessage::noteOn(t+1,notes[t],vel),i);sequencerRenderMidi.addEvent(juce::MidiMessage::noteOff(t+1,notes[t]),off);}
    playhead.store((s+1)%16);samplesUntilStep+=len;}samplesUntilStep-=1.0;}
  }
  bool anySolo=false;for(int track=0;track<trackCount;++track)anySolo=anySolo||trackSoloParams[(size_t)track]->load()>0.5f;
  for(int track=0;track<trackCount;++track){
   auto& lane=laneBuffers[(size_t)track];if(lane.getNumSamples()<b.getNumSamples())continue;lane.clear(0,b.getNumSamples());
-  if(sampleEngines[(size_t)track].hasSample())sampleEngines[(size_t)track].processBlock(lane,midi,track+1,b.getNumSamples());else synths[(size_t)track].renderNextBlock(lane,midi,0,b.getNumSamples());
+  if(sampleEngines[(size_t)track].hasSample())sampleEngines[(size_t)track].processBlock(lane,*renderMidi,track+1,b.getNumSamples());else synths[(size_t)track].renderNextBlock(lane,*renderMidi,0,b.getNumSamples());
   const bool muted=trackMuteParams[(size_t)track]->load()>0.5f;const bool solo=trackSoloParams[(size_t)track]->load()>0.5f;
   if(muted||(anySolo&&!solo))continue;
   const float gain=trackVolumeParams[(size_t)track]->load();const float pan=trackPanParams[(size_t)track]->load();
