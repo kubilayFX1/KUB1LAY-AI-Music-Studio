@@ -3,6 +3,7 @@
 #include "../Source/IO/MidiFileIO.h"
 #include "../Source/Audio/AudioEngine.h"
 #include "../Source/Audio/SampleLibrary.h"
+#include "../Source/Audio/SamplePlayer.h"
 #include "../Source/IO/WavFileIO.h"
 
 #include <algorithm>
@@ -232,6 +233,36 @@ int main() {
     check(limitedScan.filesExamined <= 1, "sample scan respects the file-count safety limit");
     const auto invalidScan = kubilay::audio::scanSampleLibrary(juce::File());
     check(!invalidScan.error.empty(), "sample scanner rejects an invalid folder");
+
+    // One-shot sample playback: decode the WAV, resample to the output rate and
+    // shift pitch by MIDI semitones without using a synthetic oscillator.
+    kubilay::audio::SamplePlayer samplePlayer;
+    std::string samplePlayerError;
+    check(samplePlayer.load(sampleFile, samplePlayerError), "sample player loads a real WAV file");
+    check(samplePlayer.isLoaded() && samplePlayer.getSourceLength() == 800,
+          "sample player retains decoded audio data");
+    juce::AudioBuffer<float> rootPlayback;
+    check(samplePlayer.renderNote(45, 45, 8000.0, 1.0f, rootPlayback, samplePlayerError),
+          "sample player renders the root MIDI pitch");
+    check(rootPlayback.getNumChannels() == 2 && rootPlayback.getNumSamples() == 800,
+          "sample playback creates stereo audio at the expected duration");
+    float samplePeak = 0.0f;
+    for (int i = 0; i < rootPlayback.getNumSamples(); ++i)
+        samplePeak = std::max(samplePeak, std::abs(rootPlayback.getSample(0, i)));
+    check(samplePeak > 0.05f, "decoded sample playback contains audible audio");
+    juce::AudioBuffer<float> octavePlayback;
+    check(samplePlayer.renderNote(57, 45, 8000.0, 0.5f, octavePlayback, samplePlayerError),
+          "sample player renders a transposed MIDI pitch");
+    check(octavePlayback.getNumSamples() == 400,
+          "one-octave pitch increase halves one-shot sample duration");
+    check(std::abs(octavePlayback.getSample(0, 10)) <
+          std::abs(rootPlayback.getSample(0, 10)),
+          "sample playback applies the requested velocity");
+    check(!samplePlayer.renderNote(128, 45, 8000.0, 1.0f, octavePlayback, samplePlayerError),
+          "sample player rejects MIDI pitches outside 0-127");
+
+    samplePlayer.unload();
+    check(!samplePlayer.isLoaded(), "sample player releases decoded audio data");
 
     sampleFolder.deleteRecursively();
 
