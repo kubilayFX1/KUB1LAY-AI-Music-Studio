@@ -66,6 +66,7 @@ int main()
           "MIDI note-off starts a release tail");
     sampleBlock.clear();
     for (int i = 0; i < 8; ++i) {
+        sampleBlock.clear();
         juce::MidiBuffer emptyMidi;
         sampler.processBlock(sampleBlock, emptyMidi);
     }
