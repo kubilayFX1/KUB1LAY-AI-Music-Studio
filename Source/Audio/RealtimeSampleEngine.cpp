@@ -8,9 +8,22 @@ namespace kubilay::audio {
 
 bool RealtimeSampleEngine::loadSample(const juce::File& file, int rootNote, std::string& error)
 {
+    clearSample();
+    return addSampleZone(file, 0, 127, rootNote, error);
+}
+
+int RealtimeSampleEngine::getZoneCount() const noexcept
+{
+    const auto* zones = activeZones.load(std::memory_order_acquire);
+    return zones != nullptr ? zones->count : 0;
+}
+
+bool RealtimeSampleEngine::addSampleZone(const juce::File& file, int lowNote, int highNote,
+                                         int rootNote, std::string& error)
+{
     error.clear();
-    if (rootNote < 0 || rootNote > 127) {
-        error = "Sample root note must be between 0 and 127.";
+    if (rootNote < 0 || rootNote > 127 || lowNote < 0 || highNote > 127 || lowNote > highNote || rootNote < lowNote || rootNote > highNote) {
+        error = "Zone notes must be 0-127, low <= high, and root must be inside the zone.";
         return false;
     }
     if (!file.existsAsFile()) {
@@ -52,16 +65,26 @@ bool RealtimeSampleEngine::loadSample(const juce::File& file, int rootNote, std:
     decoded->rootNote = rootNote;
 
     const auto* published = decoded.get();
+    const auto* current = activeZones.load(std::memory_order_acquire);
+    if (current != nullptr && current->count >= maximumZones) {
+        error = "Instrument zone limit reached (16 zones).";
+        return false;
+    }
+    auto nextZones = std::make_unique<ZoneSet>();
+    if (current != nullptr) *nextZones = *current;
+    nextZones->zones[static_cast<size_t>(nextZones->count++)] = Zone{published, lowNote, highNote};
+    const auto* publishedZones = nextZones.get();
     retainedSamples.push_back(std::move(decoded));
+    retainedZoneSets.push_back(std::move(nextZones));
     retainedBytes += decodedBytes;
-    activeSample.store(published, std::memory_order_release);
+    activeZones.store(publishedZones, std::memory_order_release);
     requestReset();
     return true;
 }
 
 void RealtimeSampleEngine::clearSample() noexcept
 {
-    activeSample.store(nullptr, std::memory_order_release);
+    activeZones.store(nullptr, std::memory_order_release);
     requestReset();
 }
 
@@ -80,8 +103,19 @@ void RealtimeSampleEngine::reset() noexcept
 
 void RealtimeSampleEngine::startVoice(int note, float velocity) noexcept
 {
-    const auto* sample = activeSample.load(std::memory_order_acquire);
-    if (sample == nullptr || note < 0 || note > 127)
+    const auto* zones = activeZones.load(std::memory_order_acquire);
+    if (zones == nullptr || note < 0 || note > 127)
+        return;
+    const SampleData* sample = nullptr;
+    int bestDistance = std::numeric_limits<int>::max();
+    for (int i = 0; i < zones->count; ++i) {
+        const auto& zone = zones->zones[static_cast<size_t>(i)];
+        if (note >= zone.lowNote && note <= zone.highNote) {
+            const int distance = std::abs(note - zone.sample->rootNote);
+            if (distance < bestDistance) { bestDistance = distance; sample = zone.sample; }
+        }
+    }
+    if (sample == nullptr)
         return;
 
     Voice* selected = nullptr;
