@@ -2,6 +2,7 @@
 
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <array>
+#include <cstdint>
 #include <atomic>
 #include <memory>
 #include <string>
@@ -47,6 +48,7 @@ private:
         float releaseGain = 1.0f;
         int note = -1;
         int releaseSamples = -1;
+        float releaseStep = 0.0f;
         std::uint64_t age = 0;
         bool active = false;
     };
