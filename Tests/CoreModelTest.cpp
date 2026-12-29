@@ -5,6 +5,7 @@
 #include "../Source/Audio/SampleLibrary.h"
 #include "../Source/Audio/SamplePlayer.h"
 #include "../Source/IO/WavFileIO.h"
+#include "../Source/Analysis/AudioAnalysis.h"
 
 #include <algorithm>
 #include <cmath>
@@ -177,6 +178,30 @@ int main() {
     juce::AudioBuffer<float> rejectedRender;
     check(!kubilay::audio::renderProject(invalidAudioProject, 8000.0, rejectedRender, audioError),
           "audio renderer rejects invalid project data");
+
+    // Reference analysis baseline: detect a synthetic 120 BPM pulse train.
+    juce::AudioBuffer<float> tempoFixture(2, 8000 * 8);
+    tempoFixture.clear();
+    for (int beat = 0; beat < 16; ++beat) {
+        const int start = beat * 4000;
+        for (int i = 0; i < 180; ++i) {
+            const float pulse = 0.8f * std::exp(-static_cast<float>(i) / 32.0f) *
+                                std::sin(2.0f * 3.14159265358979323846f * 900.0f * i / 8000.0f);
+            tempoFixture.addSample(0, start + i, pulse);
+            tempoFixture.addSample(1, start + i, pulse);
+        }
+    }
+    const auto tempoAnalysis = kubilay::analysis::analyzeAudio(tempoFixture, 8000.0);
+    check(tempoAnalysis.valid, "reference analyzer accepts valid audio");
+    check(tempoAnalysis.estimatedBpm > 115.0 && tempoAnalysis.estimatedBpm < 125.0,
+          "reference analyzer estimates a 120 BPM pulse");
+    check(tempoAnalysis.durationSeconds > 7.9 && tempoAnalysis.durationSeconds < 8.1,
+          "reference analyzer reports audio duration");
+    juce::AudioBuffer<float> silentFixture(2, 8000);
+    silentFixture.clear();
+    const auto silentAnalysis = kubilay::analysis::analyzeAudio(silentFixture, 8000.0);
+    check(!silentAnalysis.valid && !silentAnalysis.error.empty(),
+          "reference analyzer rejects silence without inventing a tempo");
 
     // WAV export: verify a valid RIFF/WAVE container and non-empty PCM payload.
     juce::MemoryBlock wavBytes;
