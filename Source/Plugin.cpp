@@ -68,13 +68,14 @@ struct Editor:juce::AudioProcessorEditor,juce::Timer {
   trackSelect.addItem("BASS",3); trackSelect.addItem("808",4);
   trackSelect.setSelectedId(1,juce::dontSendNotification);
   addAndMakeVisible(trackSelect);
-  rootNoteLabel.setText("ROOT",juce::dontSendNotification);
-  rootNoteLabel.setColour(juce::Label::textColourId,juce::Colour(0xff9295b5));
-  addAndMakeVisible(rootNoteLabel);
-  rootNote.setRange(0,127,1); rootNote.setValue(60);
-  rootNote.setTextBoxStyle(juce::Slider::TextBoxRight,false,42,22);
-  addAndMakeVisible(rootNote);
-  sampleButton.setButtonText("LOAD SAMPLE");
+  auto setupNoteControl=[this](juce::Label& label,juce::Slider& slider,const juce::String& name,int value){
+   label.setText(name,juce::dontSendNotification);label.setColour(juce::Label::textColourId,juce::Colour(0xff9295b5));addAndMakeVisible(label);
+   slider.setRange(0,127,1);slider.setValue(value);slider.setTextBoxStyle(juce::Slider::TextBoxRight,false,38,22);addAndMakeVisible(slider);
+  };
+  setupNoteControl(rootNoteLabel,rootNote,"ROOT",60);
+  setupNoteControl(lowNoteLabel,lowNote,"LOW",48);
+  setupNoteControl(highNoteLabel,highNote,"HIGH",72);
+  sampleButton.setButtonText("ADD ZONE");
   sampleButton.setColour(juce::TextButton::buttonColourId,juce::Colour(0xff267f78));
   sampleButton.onClick=[this]{
    sampleChooser=std::make_unique<juce::FileChooser>("Choose an instrument sample",juce::File{},
@@ -87,8 +88,8 @@ struct Editor:juce::AudioProcessorEditor,juce::Timer {
      const auto file=chooser.getResult();
      if(!file.existsAsFile()) return;
      std::string error;
-     if(safeThis->owner.loadInstrumentSample(safeThis->trackSelect.getSelectedId()-1,file,(int)safeThis->rootNote.getValue(),error))
-      safeThis->sampleStatus.setText("LOADED: "+safeThis->trackSelect.getText()+" / "+file.getFileName(),juce::dontSendNotification);
+     if(safeThis->owner.addInstrumentSampleZone(safeThis->trackSelect.getSelectedId()-1,file,(int)safeThis->lowNote.getValue(),(int)safeThis->highNote.getValue(),(int)safeThis->rootNote.getValue(),error))
+      safeThis->sampleStatus.setText("ZONE ADDED: "+safeThis->trackSelect.getText()+" / "+file.getFileName()+" ("+juce::String(safeThis->owner.getInstrumentZoneCount(safeThis->trackSelect.getSelectedId()-1))+" zones)",juce::dontSendNotification);
      else
       safeThis->sampleStatus.setText("LOAD FAILED: "+juce::String(error),juce::dontSendNotification);
     });
@@ -118,14 +119,14 @@ struct Editor:juce::AudioProcessorEditor,juce::Timer {
   title.setBounds(28,17,520,35); sub.setBounds(30,54,520,22); bpmLabel.setBounds(620,25,45,25); bpm.setBounds(660,20,180,34);
   int ys[4]={157,211,265,319}; for(int t=0;t<4;++t){labels[t].setBounds(32,ys[t],112,30);for(int s=0;s<16;++s)grid[t][s].setBounds(154+s*42,ys[t],34,30);}
   play.setBounds(30,445,92,38); stop.setBounds(130,445,92,38); gen.setBounds(238,445,180,38);
-  trackSelect.setBounds(430,445,112,30); rootNoteLabel.setBounds(548,445,42,24); rootNote.setBounds(590,445,82,30); sampleButton.setBounds(680,445,130,38); sampleStatus.setBounds(430,478,420,20);
+  trackSelect.setBounds(420,445,100,30); lowNoteLabel.setBounds(524,435,34,18); lowNote.setBounds(522,452,66,26); highNoteLabel.setBounds(592,435,40,18); highNote.setBounds(590,452,72,26); rootNoteLabel.setBounds(666,435,42,18); rootNote.setBounds(664,452,72,26); sampleButton.setBounds(742,445,108,38); sampleStatus.setBounds(420,478,450,20);
   masterLabel.setBounds(620,62,65,24); master.setBounds(685,58,160,30);
  }
  private:
  void refresh(){for(int t=0;t<4;++t)for(int s=0;s<16;++s)grid[t][s].setToggleState(owner.isStepOn(t,s),juce::dontSendNotification);}
  void timerCallback() override {int head=owner.getPlayhead();for(int t=0;t<4;++t)for(int s=0;s<16;++s)grid[t][s].setColour(juce::TextButton::textColourOffId,owner.isPlaying()&&s==head?juce::Colours::white:juce::Colour(0xffb8bad0));}
  StudioProcessor& owner; juce::Label title,sub,labels[4],bpmLabel,masterLabel;
- juce::TextButton grid[4][16],play,stop,gen,sampleButton; juce::Label sampleStatus,rootNoteLabel; juce::ComboBox trackSelect; juce::Slider rootNote,bpm,master;
+ juce::TextButton grid[4][16],play,stop,gen,sampleButton; juce::Label sampleStatus,rootNoteLabel,lowNoteLabel,highNoteLabel; juce::ComboBox trackSelect; juce::Slider rootNote,lowNote,highNote,bpm,master;
  std::unique_ptr<juce::FileChooser> sampleChooser;
  std::unique_ptr<APVTS::SliderAttachment> attachment;
 };
