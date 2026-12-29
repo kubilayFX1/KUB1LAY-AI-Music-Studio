@@ -23,7 +23,8 @@ float instrumentSample(core::TrackType type, int note, double time, double durat
     if (type == core::TrackType::Drums) {
         if (note == 36 || note == 35) {
             const double f = 48.0 + 105.0 * std::exp(-time * 28.0);
-            phase += f / sampleRate;\n            if (phase >= 1.0) phase -= std::floor(phase);
+            phase += f / sampleRate;
+            if (phase >= 1.0) phase -= std::floor(phase);
             return (float)(std::sin(phase * 2.0 * pi) * std::exp(-time * 10.0) * 0.95);
         }
         if (note == 38 || note == 40) {
