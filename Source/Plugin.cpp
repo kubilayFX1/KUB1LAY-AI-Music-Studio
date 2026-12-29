@@ -99,8 +99,8 @@ StudioProcessor::StudioProcessor():AudioProcessor(BusesProperties().withOutput("
  for(auto& row:pattern)for(auto& step:row)step.store(false);
  synth.addSound(new Sound()); for(int i=0;i<24;++i)synth.addVoice(new Voice(params));
 }
-void StudioProcessor::prepareToPlay(double sr,int){currentSampleRate=sr;synth.setCurrentPlaybackSampleRate(sr);samplesUntilStep=0;}
-void StudioProcessor::releaseResources(){synth.allNotesOff(0,false);}
+void StudioProcessor::prepareToPlay(double sr,int){currentSampleRate=sr;synth.setCurrentPlaybackSampleRate(sr);sampleEngine.prepare(sr);samplesUntilStep=0;}
+void StudioProcessor::releaseResources(){synth.allNotesOff(0,false);sampleEngine.reset();}
 void StudioProcessor::reset(){synth.allNotesOff(0,false);samplesUntilStep=0;}
 void StudioProcessor::toggleStep(int t,int s){if(t>=0&&t<4&&s>=0&&s<16)pattern[(size_t)t][(size_t)s].store(!pattern[(size_t)t][(size_t)s].load());}
 bool StudioProcessor::isStepOn(int t,int s)const{return t>=0&&t<4&&s>=0&&s<16?pattern[(size_t)t][(size_t)s].load():false;}
@@ -118,7 +118,8 @@ void StudioProcessor::processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer&
    for(int t=0;t<4;++t)if(pattern[(size_t)t][(size_t)s].load()){float vel=t==Drums?0.85f:t==Sub808?0.95f:0.72f;midi.addEvent(juce::MidiMessage::noteOn(1,notes[t],vel),i);midi.addEvent(juce::MidiMessage::noteOff(1,notes[t]),off);}
    playhead.store((s+1)%16);samplesUntilStep+=len;}samplesUntilStep-=1.0;}
  }
- synth.renderNextBlock(b,midi,0,b.getNumSamples());b.applyGain(*params.getRawParameterValue("gain"));
+ if(sampleEngine.hasSample()) sampleEngine.processBlock(b,midi); else synth.renderNextBlock(b,midi,0,b.getNumSamples());
+ b.applyGain(*params.getRawParameterValue("gain"));
 }
 juce::AudioProcessorEditor* StudioProcessor::createEditor(){return new Editor(*this);}
 void StudioProcessor::getStateInformation(juce::MemoryBlock& d){auto st=params.copyState();for(int t=0;t<4;++t)for(int s=0;s<16;++s)st.setProperty("p"+juce::String(t)+"_"+juce::String(s),isStepOn(t,s),nullptr);st.setProperty("bpm",getBpm(),nullptr);if(auto x=st.createXml())copyXmlToBinary(*x,d);}
