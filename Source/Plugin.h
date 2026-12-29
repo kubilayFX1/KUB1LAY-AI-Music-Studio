@@ -65,7 +65,7 @@ public:
     int getPlayhead() const { return playhead.load(); }
     juce::AudioProcessorValueTreeState params;
 private:
-    juce::Synthesiser synth;
+    std::array<juce::Synthesiser, trackCount> synths;
     std::array<kubilay::audio::RealtimeSampleEngine, trackCount> sampleEngines;
     std::array<std::vector<SampleZoneAssignment>, trackCount> sampleZones{};
     std::array<std::array<std::atomic<bool>,stepCount>,trackCount> pattern;
