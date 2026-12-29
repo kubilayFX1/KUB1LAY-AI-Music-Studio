@@ -88,7 +88,7 @@ struct Editor:juce::AudioProcessorEditor,juce::Timer {
      if(!file.existsAsFile()) return;
      std::string error;
      if(safeThis->owner.loadInstrumentSample(safeThis->trackSelect.getSelectedId()-1,file,(int)safeThis->rootNote.getValue(),error))
-      safeThis->sampleStatus.setText("SAMPLE: "+file.getFileName(),juce::dontSendNotification);
+      safeThis->sampleStatus.setText("LOADED: "+safeThis->trackSelect.getText()+" / "+file.getFileName(),juce::dontSendNotification);
      else
       safeThis->sampleStatus.setText("LOAD FAILED: "+juce::String(error),juce::dontSendNotification);
     });
@@ -140,7 +140,7 @@ void StudioProcessor::releaseResources(){synth.allNotesOff(0,false);for(auto& en
 void StudioProcessor::reset(){synth.allNotesOff(0,false);for(auto& engine:sampleEngines)engine.reset();samplesUntilStep=0;}
 void StudioProcessor::toggleStep(int t,int s){if(t>=0&&t<4&&s>=0&&s<16)pattern[(size_t)t][(size_t)s].store(!pattern[(size_t)t][(size_t)s].load());}
 bool StudioProcessor::isStepOn(int t,int s)const{return t>=0&&t<4&&s>=0&&s<16?pattern[(size_t)t][(size_t)s].load():false;}
-void StudioProcessor::setPlaying(bool v){playing.store(v);if(v){playhead.store(0);samplesUntilStep=0;}else {synth.allNotesOff(0,true);for(auto& engine:sampleEngines)engine.reset();}}
+void StudioProcessor::setPlaying(bool v){playing.store(v);if(v){playhead.store(0);samplesUntilStep=0;}else {synth.allNotesOff(0,true);for(auto& engine:sampleEngines)engine.requestReset();}}
 void StudioProcessor::generatePattern(){
  for(int s=0;s<16;++s){pattern[Melody][s].store(s==0||s==3||s==6||s==10||s==12||s==14);
  pattern[Drums][s].store(s%4==0||s==4||s==12||s==14);pattern[Bass][s].store(s==0||s==6||s==8||s==12);
