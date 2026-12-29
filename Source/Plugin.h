@@ -66,6 +66,7 @@ public:
     juce::AudioProcessorValueTreeState params;
 private:
     std::array<juce::Synthesiser, trackCount> synths;
+    std::array<juce::AudioBuffer<float>, trackCount> laneBuffers;
     std::array<kubilay::audio::RealtimeSampleEngine, trackCount> sampleEngines;
     std::array<std::vector<SampleZoneAssignment>, trackCount> sampleZones{};
     std::array<std::array<std::atomic<bool>,stepCount>,trackCount> pattern;
