@@ -58,7 +58,7 @@ APVTS::ParameterLayout parameters() {
 }
 struct Editor:juce::AudioProcessorEditor,juce::Timer {
  explicit Editor(StudioProcessor& p):AudioProcessorEditor(p),owner(p) {
-  setSize(900,510);
+  setSize(900,620);
   title.setText("KUB1LAY  /  AI MUSIC STUDIO",juce::dontSendNotification);
   title.setFont(juce::Font(juce::FontOptions(25.0f,juce::Font::bold)));
   title.setColour(juce::Label::textColourId,juce::Colour(0xfff2efff)); addAndMakeVisible(title);
@@ -85,6 +85,22 @@ struct Editor:juce::AudioProcessorEditor,juce::Timer {
   trackSelect.addItem("BASS",3); trackSelect.addItem("808",4);
   trackSelect.setSelectedId(1,juce::dontSendNotification);
   addAndMakeVisible(trackSelect);
+  const char* envNames[4]={"ATTACK","DECAY","SUSTAIN","RELEASE"};
+  const float envMin[4]={0.001f,0.001f,0.0f,0.01f};
+  const float envMax[4]={5.0f,5.0f,1.0f,8.0f};
+  const float envStep[4]={0.001f,0.001f,0.001f,0.001f};
+  for(int i=0;i<4;++i){
+   adsrLabels[i].setText(envNames[i],juce::dontSendNotification);
+   adsrLabels[i].setColour(juce::Label::textColourId,juce::Colour(0xffc8c4e2));
+   adsrLabels[i].setFont(juce::Font(juce::FontOptions(11.0f,juce::Font::bold)));
+   addAndMakeVisible(adsrLabels[i]);
+   adsrSliders[i].setRange(envMin[i],envMax[i],envStep[i]);
+   adsrSliders[i].setTextBoxStyle(juce::Slider::TextBoxRight,false,48,22);
+   adsrSliders[i].setNumDecimalPlacesToDisplay(2);
+   addAndMakeVisible(adsrSliders[i]);
+  }
+  trackSelect.onChange=[this]{updateAdsrAttachments();};
+  updateAdsrAttachments();
   auto setupNoteControl=[this](juce::Label& label,juce::Slider& slider,const juce::String& name,int value){
    label.setText(name,juce::dontSendNotification);label.setColour(juce::Label::textColourId,juce::Colour(0xff9295b5));addAndMakeVisible(label);
    slider.setRange(0,127,1);slider.setValue(value);slider.setTextBoxStyle(juce::Slider::TextBoxRight,false,38,22);addAndMakeVisible(slider);
@@ -127,23 +143,33 @@ struct Editor:juce::AudioProcessorEditor,juce::Timer {
  void paint(juce::Graphics& g) override {
   g.fillAll(juce::Colour(0xff101321)); g.setColour(juce::Colour(0xff1b2035));
   g.fillRoundedRectangle(18,91,(float)getWidth()-36,300,12);
+  g.setColour(juce::Colour(0xff1b2035));
+  g.fillRoundedRectangle(18,410,(float)getWidth()-36,108,12);
   g.setColour(juce::Colour(0xff353b58)); for(int i=0;i<=16;++i)g.drawVerticalLine(154+i*42,147,357);
   g.setColour(juce::Colour(0xffa6a9c4)); g.setFont(11);
   g.drawText("STEP SEQUENCER",32,105,160,20,juce::Justification::left);
-  g.drawText("Click steps to build each independent part.",32,407,620,22,juce::Justification::left);
+  g.drawText("ENVELOPE  /  SELECT A TRACK TO EDIT ITS ADSR",32,420,620,20,juce::Justification::left);
  }
  void resized() override {
   title.setBounds(28,17,520,35); sub.setBounds(30,54,520,22); bpmLabel.setBounds(620,25,45,25); bpm.setBounds(660,20,180,34);
   int ys[4]={157,211,265,319}; for(int t=0;t<4;++t){labels[t].setBounds(32,ys[t],112,30);for(int s=0;s<16;++s)grid[t][s].setBounds(154+s*42,ys[t],34,30);}
-  play.setBounds(30,445,92,38); stop.setBounds(130,445,92,38); gen.setBounds(238,445,180,38);
-  trackSelect.setBounds(420,445,100,30); lowNoteLabel.setBounds(524,435,34,18); lowNote.setBounds(522,452,66,26); highNoteLabel.setBounds(592,435,40,18); highNote.setBounds(590,452,72,26); rootNoteLabel.setBounds(666,435,42,18); rootNote.setBounds(664,452,72,26); sampleButton.setBounds(742,445,108,38); sampleStatus.setBounds(420,478,450,20);
+  for(int i=0;i<4;++i){const int x=32+i*216;adsrLabels[i].setBounds(x,440,190,18);adsrSliders[i].setBounds(x,460,200,34);}
+  play.setBounds(30,548,92,38); stop.setBounds(130,548,92,38); gen.setBounds(238,548,180,38);
+  trackSelect.setBounds(420,548,100,30); lowNoteLabel.setBounds(524,538,34,18); lowNote.setBounds(522,555,66,26); highNoteLabel.setBounds(592,538,40,18); highNote.setBounds(590,555,72,26); rootNoteLabel.setBounds(666,538,42,18); rootNote.setBounds(664,555,72,26); sampleButton.setBounds(742,548,108,38); sampleStatus.setBounds(420,584,450,20);
   masterLabel.setBounds(620,62,65,24); master.setBounds(685,58,160,30);
  }
  private:
+ void updateAdsrAttachments(){
+  const auto suffix=juce::String(juce::jlimit(0,3,trackSelect.getSelectedId()-1));
+  const char* ids[4]={"attack","decay","sustain","release"};
+  for(int i=0;i<4;++i)
+   adsrAttachments[(size_t)i]=std::make_unique<APVTS::SliderAttachment>(owner.params,juce::String(ids[i])+suffix,adsrSliders[i]);
+ }
  void refresh(){for(int t=0;t<4;++t)for(int s=0;s<16;++s)grid[t][s].setToggleState(owner.isStepOn(t,s),juce::dontSendNotification);}
  void timerCallback() override {int head=owner.getPlayhead();for(int t=0;t<4;++t)for(int s=0;s<16;++s)grid[t][s].setColour(juce::TextButton::textColourOffId,owner.isPlaying()&&s==head?juce::Colours::white:juce::Colour(0xffb8bad0));}
  StudioProcessor& owner; juce::Label title,sub,labels[4],bpmLabel,masterLabel;
- juce::TextButton grid[4][16],play,stop,gen,sampleButton; juce::Label sampleStatus,rootNoteLabel,lowNoteLabel,highNoteLabel; juce::ComboBox trackSelect; juce::Slider rootNote,lowNote,highNote,bpm,master;
+ juce::TextButton grid[4][16],play,stop,gen,sampleButton; juce::Label sampleStatus,rootNoteLabel,lowNoteLabel,highNoteLabel,adsrLabels[4]; juce::ComboBox trackSelect; juce::Slider rootNote,lowNote,highNote,bpm,master,adsrSliders[4];
+ std::array<std::unique_ptr<APVTS::SliderAttachment>,4> adsrAttachments;
  std::unique_ptr<juce::FileChooser> sampleChooser;
  std::unique_ptr<APVTS::SliderAttachment> attachment;
 };
