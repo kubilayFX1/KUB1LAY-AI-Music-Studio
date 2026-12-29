@@ -115,6 +115,15 @@ int main()
     std::string samplerError;
     check(sampler.loadSample(fixtureFile, 57, samplerError), "real-time sampler decodes sample off the audio thread");
     sampler.prepare(8000.0);
+    juce::AudioBuffer<float> boundedSampleBlock(2, 1024);
+    boundedSampleBlock.clear();
+    juce::MidiBuffer boundedSampleMidi;
+    boundedSampleMidi.addEvent(juce::MidiMessage::noteOn(1, 57, 0.9f), 0);
+    sampler.processBlock(boundedSampleBlock, boundedSampleMidi, 1, 512);
+    check(boundedSampleBlock.getMagnitude(0, 0, 512) > 0.001f &&
+          boundedSampleBlock.getMagnitude(0, 512, 512) == 0.0f,
+          "sampler renders only the requested active scratch-buffer range");
+    sampler.prepare(8000.0);
     juce::AudioBuffer<float> sampleBlock(2, 512);
     sampleBlock.clear();
     juce::MidiBuffer sampleMidi;
