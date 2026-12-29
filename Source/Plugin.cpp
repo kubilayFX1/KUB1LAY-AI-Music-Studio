@@ -4,7 +4,9 @@ using APVTS=juce::AudioProcessorValueTreeState;
 
 namespace {
 struct Sound:juce::SynthesiserSound {
- bool appliesToNote(int) override{return true;} bool appliesToChannel(int) override{return true;}
+ explicit Sound(int ch):channel(ch){}
+ bool appliesToNote(int) override{return true;} bool appliesToChannel(int ch) override{return ch==channel;}
+ int channel;
 };
 struct Voice:juce::SynthesiserVoice {
  explicit Voice(APVTS& p):state(p){}
@@ -134,14 +136,14 @@ struct Editor:juce::AudioProcessorEditor,juce::Timer {
 
 StudioProcessor::StudioProcessor():AudioProcessor(BusesProperties().withOutput("Output",juce::AudioChannelSet::stereo(),true)),params(*this,nullptr,"STATE",parameters()){
  for(auto& row:pattern)for(auto& step:row)step.store(false);
- synth.addSound(new Sound()); for(int i=0;i<24;++i)synth.addVoice(new Voice(params));
+ for(int t=0;t<trackCount;++t){synths[(size_t)t].addSound(new Sound(t+1));for(int i=0;i<6;++i)synths[(size_t)t].addVoice(new Voice(params));}
 }
-void StudioProcessor::prepareToPlay(double sr,int){currentSampleRate=sr;synth.setCurrentPlaybackSampleRate(sr);for(auto& engine:sampleEngines)engine.prepare(sr);samplesUntilStep=0;}
-void StudioProcessor::releaseResources(){synth.allNotesOff(0,false);for(auto& engine:sampleEngines)engine.reset();}
+void StudioProcessor::prepareToPlay(double sr,int){currentSampleRate=sr;for(auto& laneSynth:synths)laneSynth.setCurrentPlaybackSampleRate(sr);for(auto& engine:sampleEngines)engine.prepare(sr);samplesUntilStep=0;}
+void StudioProcessor::releaseResources(){for(auto& laneSynth:synths)laneSynth.allNotesOff(0,false);for(auto& engine:sampleEngines)engine.reset();}
 void StudioProcessor::reset(){synth.allNotesOff(0,false);for(auto& engine:sampleEngines)engine.requestReset();samplesUntilStep=0;}
 void StudioProcessor::toggleStep(int t,int s){if(t>=0&&t<4&&s>=0&&s<16)pattern[(size_t)t][(size_t)s].store(!pattern[(size_t)t][(size_t)s].load());}
 bool StudioProcessor::isStepOn(int t,int s)const{return t>=0&&t<4&&s>=0&&s<16?pattern[(size_t)t][(size_t)s].load():false;}
-void StudioProcessor::setPlaying(bool v){playing.store(v);if(v){playhead.store(0);samplesUntilStep=0;}else {synth.allNotesOff(0,true);for(auto& engine:sampleEngines)engine.requestReset();}}
+void StudioProcessor::setPlaying(bool v){playing.store(v);if(v){playhead.store(0);samplesUntilStep=0;}else {for(auto& laneSynth:synths)laneSynth.allNotesOff(0,true);for(auto& engine:sampleEngines)engine.requestReset();}}
 void StudioProcessor::generatePattern(){
  for(int s=0;s<16;++s){pattern[Melody][s].store(s==0||s==3||s==6||s==10||s==12||s==14);
  pattern[Drums][s].store(s%4==0||s==4||s==12||s==14);pattern[Bass][s].store(s==0||s==6||s==8||s==12);
@@ -155,7 +157,7 @@ void StudioProcessor::processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer&
    for(int t=0;t<4;++t)if(pattern[(size_t)t][(size_t)s].load()){float vel=t==Drums?0.85f:t==Sub808?0.95f:0.72f;midi.addEvent(juce::MidiMessage::noteOn(t+1,notes[t],vel),i);midi.addEvent(juce::MidiMessage::noteOff(t+1,notes[t]),off);}
    playhead.store((s+1)%16);samplesUntilStep+=len;}samplesUntilStep-=1.0;}
  }
- if(hasAnyInstrumentSample()){for(int track=0;track<trackCount;++track)sampleEngines[(size_t)track].processBlock(b,midi,track+1);}else synth.renderNextBlock(b,midi,0,b.getNumSamples());
+ for(int track=0;track<trackCount;++track){if(sampleEngines[(size_t)track].hasSample())sampleEngines[(size_t)track].processBlock(b,midi,track+1);else synths[(size_t)track].renderNextBlock(b,midi,0,b.getNumSamples());}
  b.applyGain(*params.getRawParameterValue("gain"));
 }
 juce::AudioProcessorEditor* StudioProcessor::createEditor(){return new Editor(*this);}
