@@ -9,12 +9,17 @@ struct Sound:juce::SynthesiserSound {
  int channel;
 };
 struct Voice:juce::SynthesiserVoice {
- explicit Voice(APVTS& p):state(p){}
+ explicit Voice(APVTS& p,int laneIndex):state(p),lane(laneIndex){}
  bool canPlaySound(juce::SynthesiserSound* s) override{return dynamic_cast<Sound*>(s)!=nullptr;}
  void startNote(int n,float v,juce::SynthesiserSound*,int) override {
   note=n; freq=juce::MidiMessage::getMidiNoteInHertz(n); phase=0; age=0; amp=v*0.28f;
   env.setSampleRate(getSampleRate());
-  env.setParameters({*state.getRawParameterValue("attack"),0.15f,0.75f,*state.getRawParameterValue("release")}); env.noteOn();
+  const auto suffix=juce::String(lane);
+  env.setParameters({*state.getRawParameterValue("attack"+suffix),
+                     *state.getRawParameterValue("decay"+suffix),
+                     *state.getRawParameterValue("sustain"+suffix),
+                     *state.getRawParameterValue("release"+suffix)});
+  env.noteOn();
  }
  void stopNote(float,bool tail) override { if(tail) env.noteOff(); else {env.reset();clearCurrentNote();} }
  void pitchWheelMoved(int) override{} void controllerMoved(int,int) override{}
@@ -32,14 +37,24 @@ struct Voice:juce::SynthesiserVoice {
    if(!env.isActive()){clearCurrentNote();break;}
   }
  }
- APVTS& state; juce::ADSR env; double phase=0,freq=440; float amp=0,low=0; int note=60,age=0;
+ APVTS& state; const int lane; juce::ADSR env; double phase=0,freq=440; float amp=0,low=0; int note=60,age=0;
 };
 APVTS::ParameterLayout parameters() {
  auto p=[](const char* id,const char* name,float lo,float hi,float def){
   juce::NormalisableRange<float> r(lo,hi); if(lo>0)r.setSkewForCentre(std::sqrt(lo*hi));
   return std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{id,1},name,r,def);
  };
- return {p("gain","Master",0.001f,1,0.75f),p("cutoff","Tone",80,18000,9000),p("attack","Attack",0.001f,2,0.01f),p("release","Release",0.01f,3,0.18f)};
+ std::vector<std::unique_ptr<juce::RangedAudioParameter>> result;
+ result.push_back(p("gain","Master",0.001f,1,0.75f));
+ result.push_back(p("cutoff","Tone",80,18000,9000));
+ for(int lane=0;lane<4;++lane){
+  const auto suffix=juce::String(lane);
+  result.push_back(p(("attack"+suffix).toRawUTF8(),("Attack "+suffix).toRawUTF8(),0.001f,5.0f,0.01f));
+  result.push_back(p(("decay"+suffix).toRawUTF8(),("Decay "+suffix).toRawUTF8(),0.001f,5.0f,0.15f));
+  result.push_back(p(("sustain"+suffix).toRawUTF8(),("Sustain "+suffix).toRawUTF8(),0.0f,1.0f,0.75f));
+  result.push_back(p(("release"+suffix).toRawUTF8(),("Release "+suffix).toRawUTF8(),0.01f,8.0f,0.18f));
+ }
+ return {result.begin(),result.end()};
 }
 struct Editor:juce::AudioProcessorEditor,juce::Timer {
  explicit Editor(StudioProcessor& p):AudioProcessorEditor(p),owner(p) {
@@ -136,7 +151,7 @@ struct Editor:juce::AudioProcessorEditor,juce::Timer {
 
 StudioProcessor::StudioProcessor():AudioProcessor(BusesProperties().withOutput("Output",juce::AudioChannelSet::stereo(),true)),params(*this,nullptr,"STATE",parameters()){
  for(auto& row:pattern)for(auto& step:row)step.store(false);
- for(int t=0;t<trackCount;++t){synths[(size_t)t].addSound(new Sound(t+1));for(int i=0;i<6;++i)synths[(size_t)t].addVoice(new Voice(params));}
+ for(int t=0;t<trackCount;++t){synths[(size_t)t].addSound(new Sound(t+1));for(int i=0;i<6;++i)synths[(size_t)t].addVoice(new Voice(params,t));}
 }
 void StudioProcessor::prepareToPlay(double sr,int){currentSampleRate=sr;for(auto& laneSynth:synths)laneSynth.setCurrentPlaybackSampleRate(sr);for(auto& engine:sampleEngines)engine.prepare(sr);samplesUntilStep=0;}
 void StudioProcessor::releaseResources(){for(auto& laneSynth:synths)laneSynth.allNotesOff(0,false);for(auto& engine:sampleEngines)engine.reset();}
