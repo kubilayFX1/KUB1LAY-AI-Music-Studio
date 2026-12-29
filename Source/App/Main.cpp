@@ -565,7 +565,8 @@ private:
     core::Note originalNote;
     ComboBox trackSelector;
     TextButton arrangementButton, pianoRollButton, addTrackButton, addNoteButton;
-    TextButton saveButton, openButton, importMidiButton, exportMidiButton, exportWavButton, scanSamplesButton;\n    std::vector<kubilay::audio::SampleAsset> sampleCatalog;
+    TextButton saveButton, openButton, importMidiButton, exportMidiButton, exportWavButton, scanSamplesButton;
+    std::vector<kubilay::audio::SampleAsset> sampleCatalog;
     Slider tempoSlider;
     Label tempoLabel, statusLabel;
     std::unique_ptr<FileChooser> chooser;
