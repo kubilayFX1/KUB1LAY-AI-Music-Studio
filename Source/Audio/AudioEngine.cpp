@@ -17,7 +17,7 @@ float envelope(double t, double duration, double attack, double release)
 }
 
 float instrumentSample(core::TrackType type, int note, double time, double duration,
-                       double frequency, double& phase)
+                       double frequency, double sampleRate, double& phase)
 {
     const double sr = 1.0; // phase is advanced by the caller using the actual sample rate.
     juce::ignoreUnused(sr);
@@ -25,7 +25,7 @@ float instrumentSample(core::TrackType type, int note, double time, double durat
     if (type == core::TrackType::Drums) {
         if (note == 36 || note == 35) {
             const double f = 48.0 + 105.0 * std::exp(-time * 28.0);
-            phase += f;
+            phase += f / sampleRate;\n            if (phase >= 1.0) phase -= std::floor(phase);
             return (float)(std::sin(phase * 2.0 * pi) * std::exp(-time * 10.0) * 0.95);
         }
         if (note == 38 || note == 40) {
@@ -85,7 +85,7 @@ bool renderProject(const core::Project& project, double sampleRate,
     const bool hasSolo = std::any_of(project.tracks.begin(), project.tracks.end(),
                                      [](const core::Track& t) { return t.solo && !t.muted; });
     for (const auto& track : project.tracks) {
-        if (track.muted || (hasSolo && !track.solo))
+        if (track.muted || track.type == core::TrackType::Audio || track.type == core::TrackType::Bus ||\n            (hasSolo && !track.solo))
             continue;
 
         const float gain = juce::Decibels::decibelsToGain(track.gainDb);
@@ -113,7 +113,7 @@ bool renderProject(const core::Project& project, double sampleRate,
                 for (int i = 0; i < count; ++i) {
                     const double t = (double)i / sampleRate;
                     const float sample = instrumentSample(track.type, note.noteNumber, t,
-                                                          duration, frequency, phase) *
+                                                          duration, frequency, sampleRate, phase) *
                                          velocity * 0.72f;
                     phase += frequency / sampleRate;
                     if (phase >= 1.0)
