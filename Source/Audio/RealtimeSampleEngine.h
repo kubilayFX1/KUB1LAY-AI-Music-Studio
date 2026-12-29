@@ -35,7 +35,7 @@ public:
     void prepare(double sampleRate) noexcept;
     void reset() noexcept;
     void requestReset() noexcept { resetRequested.store(true, std::memory_order_release); }
-    void processBlock(juce::AudioBuffer<float>& output, const juce::MidiBuffer& midi, int midiChannel = 0) noexcept;
+    void processBlock(juce::AudioBuffer<float>& output, const juce::MidiBuffer& midi, int midiChannel = 0, int numSamples = -1) noexcept;
 
 private:
     struct SampleData
