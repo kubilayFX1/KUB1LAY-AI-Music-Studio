@@ -2,9 +2,11 @@
 #include "../Source/Core/ProjectJson.h"
 #include "../Source/IO/MidiFileIO.h"
 #include "../Source/Audio/AudioEngine.h"
+#include "../Source/IO/WavFileIO.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <iostream>
 #include <string>
 
@@ -173,6 +175,19 @@ int main() {
     juce::AudioBuffer<float> rejectedRender;
     check(!kubilay::audio::renderProject(invalidAudioProject, 8000.0, rejectedRender, audioError),
           "audio renderer rejects invalid project data");
+
+    // WAV export: verify a valid RIFF/WAVE container and non-empty PCM payload.
+    juce::MemoryBlock wavBytes;
+    std::string wavError;
+    check(kubilay::audio::exportWavFile(project, 8000.0, wavBytes, wavError),
+          "valid project exports to WAV");
+    check(wavBytes.getSize() > 44, "WAV export contains audio data");
+    if (wavBytes.getSize() >= 12) {
+        const auto* wavHeader = static_cast<const char*>(wavBytes.getData());
+        check(std::memcmp(wavHeader, "RIFF", 4) == 0 &&
+              std::memcmp(wavHeader + 8, "WAVE", 4) == 0,
+              "WAV export writes a RIFF/WAVE header");
+    }
 
     if (failures != 0) {
         std::cerr << failures << " project model test(s) failed.\n";
