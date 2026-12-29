@@ -192,9 +192,11 @@ int main() {
 
 
     // Sample library scan: inspect real audio files and report usable metadata.
-    juce::TemporaryDirectory sampleDirectory("kub1lay_sample_scan_test");
-    check(sampleDirectory.createDirectory(), "temporary sample library folder is created");
-    const auto sampleFile = sampleDirectory.getFile().getChildFile("test-kick.wav");
+    const auto sampleFolder = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                  .getChildFile("kub1lay_sample_scan_test");
+    sampleFolder.deleteRecursively();
+    check(sampleFolder.createDirectory(), "temporary sample library folder is created");
+    const auto sampleFile = sampleFolder.getChildFile("test-kick.wav");
     {
         juce::WavAudioFormat wav;
         std::unique_ptr<juce::FileOutputStream> stream(sampleFile.createOutputStream());
@@ -214,7 +216,7 @@ int main() {
             }
         }
     }
-    const auto sampleScan = kubilay::audio::scanSampleLibrary(sampleDirectory.getFile());
+    const auto sampleScan = kubilay::audio::scanSampleLibrary(sampleFolder);
     check(sampleScan.error.empty(), "valid sample folder scans without error");
     check(sampleScan.samples.size() == 1, "sample scanner finds WAV audio");
     if (!sampleScan.samples.empty()) {
@@ -226,10 +228,12 @@ int main() {
               sampleScan.samples[0].durationSeconds < 0.11,
               "sample scanner calculates audio duration");
     }
-    const auto limitedScan = kubilay::audio::scanSampleLibrary(sampleDirectory.getFile(), 1);
+    const auto limitedScan = kubilay::audio::scanSampleLibrary(sampleFolder, 1);
     check(limitedScan.filesExamined <= 1, "sample scan respects the file-count safety limit");
     const auto invalidScan = kubilay::audio::scanSampleLibrary(juce::File());
     check(!invalidScan.error.empty(), "sample scanner rejects an invalid folder");
+
+    sampleFolder.deleteRecursively();
 
     if (failures != 0) {
         std::cerr << failures << " project model test(s) failed.\n";
