@@ -1,0 +1,66 @@
+#pragma once
+
+#include <juce_audio_formats/juce_audio_formats.h>
+#include <array>
+#include <atomic>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace kubilay::audio {
+
+// Polyphonic one-shot sample instrument. loadSample() decodes on the caller's
+// thread; processBlock() performs no file I/O, heap allocation, or locking.
+// Loaded buffers are retained until destruction so active voices never see freed data.
+class RealtimeSampleEngine
+{
+public:
+    static constexpr int maximumVoices = 32;
+
+    RealtimeSampleEngine() = default;
+    ~RealtimeSampleEngine() = default;
+
+    RealtimeSampleEngine(const RealtimeSampleEngine&) = delete;
+    RealtimeSampleEngine& operator=(const RealtimeSampleEngine&) = delete;
+
+    bool loadSample(const juce::File& file, int rootNote, std::string& error);
+    void clearSample() noexcept;
+    bool hasSample() const noexcept { return activeSample.load(std::memory_order_acquire) != nullptr; }
+    void prepare(double sampleRate) noexcept;
+    void reset() noexcept;
+    void processBlock(juce::AudioBuffer<float>& output, const juce::MidiBuffer& midi) noexcept;
+
+private:
+    struct SampleData
+    {
+        juce::AudioBuffer<float> audio;
+        double sampleRate = 44100.0;
+        int rootNote = 60;
+    };
+
+    struct Voice
+    {
+        const SampleData* sample = nullptr;
+        double position = 0.0;
+        double increment = 1.0;
+        float velocity = 0.0f;
+        float releaseGain = 1.0f;
+        int note = -1;
+        int releaseSamples = -1;
+        std::uint64_t age = 0;
+        bool active = false;
+    };
+
+    void handleMidi(const juce::MidiMessage& message) noexcept;
+    void startVoice(int note, float velocity) noexcept;
+    void stopVoice(int note) noexcept;
+
+    std::atomic<const SampleData*> activeSample{nullptr};
+    // Written only by loadSample()/clearSample() on a non-audio thread.
+    std::vector<std::unique_ptr<SampleData>> retainedSamples;
+    std::array<Voice, maximumVoices> voices{};
+    double outputSampleRate = 44100.0;
+    std::uint64_t voiceAge = 0;
+};
+
+} // namespace kubilay::audio
