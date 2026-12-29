@@ -54,10 +54,14 @@ int main()
     sampleBlock.clear();
     juce::MidiBuffer sampleMidi;
     sampleMidi.addEvent(juce::MidiMessage::noteOn(1, 57, 0.9f), 0);
-    sampler.processBlock(sampleBlock, sampleMidi);
+    sampler.processBlock(sampleBlock, sampleMidi, 2);
+    check(sampleBlock.getMagnitude(0, 512) == 0.0f,
+          "sampler ignores MIDI events routed to another instrument lane");
+    sampleBlock.clear();
+    sampler.processBlock(sampleBlock, sampleMidi, 1);
     check(sampleBlock.getMagnitude(0, 512) > 0.01f &&
           sampleBlock.getMagnitude(1, 512) > 0.01f,
-          "real-time sampler renders MIDI-triggered stereo audio");
+          "real-time sampler renders MIDI-triggered stereo audio on its assigned lane");
     sampleBlock.clear();
     sampleMidi.clear();
     sampleMidi.addEvent(juce::MidiMessage::noteOff(1, 57), 0);
