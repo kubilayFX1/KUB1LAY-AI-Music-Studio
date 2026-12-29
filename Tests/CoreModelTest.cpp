@@ -263,6 +263,31 @@ int main() {
     check(!samplePlayer.renderNote(128, 45, 8000.0, 1.0f, octavePlayback, samplePlayerError),
           "sample player rejects MIDI pitches outside 0-127");
 
+    // Project integration: a clip asset ID resolves to a real WAV and replaces
+    // the synthetic oscillator path during offline rendering.
+    auto sampleProject = project;
+    sampleProject.assets.push_back(Asset{"asset-kick", "test-kick.wav", "audio/wav", ""});
+    sampleProject.tracks[0].clips[0].sourceAssetId = "asset-kick";
+    sampleProject.tracks[0].clips[0].notes[0].noteNumber = 45;
+    juce::AudioBuffer<float> sampleProjectRender;
+    check(kubilay::audio::renderProject(sampleProject, 8000.0, sampleFolder,
+                                        sampleProjectRender, audioError),
+          "audio engine resolves and renders a clip's assigned sample asset");
+    float integratedSamplePeak = 0.0f;
+    for (int ch = 0; ch < sampleProjectRender.getNumChannels(); ++ch)
+        for (int i = 0; i < sampleProjectRender.getNumSamples(); ++i)
+            integratedSamplePeak = std::max(integratedSamplePeak,
+                                             std::abs(sampleProjectRender.getSample(ch, i)));
+    check(integratedSamplePeak > 0.01f,
+          "sample asset integration produces audible stereo output");
+
+    auto missingSampleProject = sampleProject;
+    missingSampleProject.assets[0].relativePath = "missing-sample.wav";
+    juce::AudioBuffer<float> missingSampleRender;
+    check(!kubilay::audio::renderProject(missingSampleProject, 8000.0, sampleFolder,
+                                         missingSampleRender, audioError),
+          "audio engine reports a missing assigned sample instead of silently synthesizing");
+
     samplePlayer.unload();
     check(!samplePlayer.isLoaded(), "sample player releases decoded audio data");
 
