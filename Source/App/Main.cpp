@@ -3,6 +3,7 @@
 #include "../Core/ProjectJson.h"
 #include "../IO/MidiFileIO.h"
 #include "../IO/WavFileIO.h"
+#include "../IO/AudioFileIO.h"
 #include "../Audio/SampleLibrary.h"
 
 using namespace juce;
@@ -28,6 +29,7 @@ public:
         addAndMakeVisible(importMidiButton);
         addAndMakeVisible(exportMidiButton);
         addAndMakeVisible(exportWavButton);
+        addAndMakeVisible(importReferenceButton);
         addAndMakeVisible(scanSamplesButton);
         addAndMakeVisible(statusLabel);
         addAndMakeVisible(trackSelector);
@@ -43,6 +45,7 @@ public:
         importMidiButton.setButtonText("IMPORT MIDI");
         exportMidiButton.setButtonText("EXPORT MIDI");
         exportWavButton.setButtonText("EXPORT WAV");
+        importReferenceButton.setButtonText("IMPORT AUDIO");
         scanSamplesButton.setButtonText("SCAN SAMPLES");
         statusLabel.setText("Ready", dontSendNotification);
         statusLabel.setColour(Label::textColourId, Colour(0xff858ba8));
@@ -66,6 +69,7 @@ public:
         importMidiButton.onClick = [this] { chooseImportMidi(); };
         exportMidiButton.onClick = [this] { chooseExportMidi(); };
         exportWavButton.onClick = [this] { chooseExportWav(); };
+        importReferenceButton.onClick = [this] { chooseImportReference(); };
         scanSamplesButton.onClick = [this] { chooseSampleFolder(); };
 
         tempoSlider.setRange(50.0, 200.0, 1.0);
@@ -209,8 +213,9 @@ public:
         importMidiButton.setBounds(186, 116, 104, 28);
         exportMidiButton.setBounds(296, 116, 104, 28);
         exportWavButton.setBounds(406, 116, 96, 28);
-        trackSelector.setBounds(510, 116, 178, 28);
-        statusLabel.setBounds(696, 116, getWidth() - 726, 28);
+        importReferenceButton.setBounds(510, 116, 112, 28);
+        trackSelector.setBounds(630, 116, 150, 28);
+        statusLabel.setBounds(790, 116, getWidth() - 820, 28);
         trackSelector.setVisible(pianoMode);
         tempoLabel.setBounds(getWidth() - 430, 29, 42, 24);
         tempoSlider.setBounds(getWidth() - 390, 24, 190, 30);
@@ -416,6 +421,62 @@ private:
             });
     }
 
+    void chooseImportReference()
+    {
+        chooser = std::make_unique<FileChooser>("Import audio reference (WAV / MP3)",
+            File::getSpecialLocation(File::userMusicDirectory), "*.wav;*.mp3");
+        chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
+            [this](const FileChooser& fc)
+            {
+                const auto file = fc.getResult();
+                if (file == File{}) return;
+                showStatus("Decoding reference audio...");
+                importJobs.addJob(new AudioImportJob(this, file), true);
+            });
+    }
+
+    class AudioImportJob final : public ThreadPoolJob
+    {
+    public:
+        AudioImportJob(StudioWorkspace* owner, File source)
+            : ThreadPoolJob("Decode reference audio"), workspace(owner), file(std::move(source)) {}
+
+        JobStatus runJob() override
+        {
+            kubilay::audio::AudioFileInfo metadata;
+            AudioBuffer<float> decoded;
+            std::string error;
+            const bool success = kubilay::audio::decodeAudioFile(file, decoded, metadata, error);
+            MessageManager::callAsync([safe = workspace, source = file, data = std::move(decoded),
+                                      info = std::move(metadata), message = std::move(error), success]() mutable
+            {
+                if (safe == nullptr) return;
+                if (!success)
+                {
+                    safe->reportError("Audio import failed: " + String(message));
+                    return;
+                }
+                safe->referenceAudio = std::move(data);
+                safe->referenceFile = source;
+                safe->referenceInfo = info;
+                const auto duration = String(info.durationSeconds, 2);
+                safe->showStatus("Reference loaded: " + source.getFileName() + " | " +
+                    String(info.sampleRate, 0) + " Hz | " + String(info.channelCount) +
+                    " ch | " + duration + " s");
+                AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon,
+                    "Reference audio imported",
+                    "File: " + source.getFileName() + "\nFormat: " + String(info.format) +
+                    "\nSample rate: " + String(info.sampleRate, 0) + " Hz" +
+                    "\nChannels: " + String(info.channelCount) +
+                    "\nDuration: " + duration + " seconds\nDecoded into an internal audio buffer.");
+            });
+            return jobHasFinished;
+        }
+    private:
+        Component::SafePointer<StudioWorkspace> workspace;
+        File file;
+    };
+
     void chooseExportMidi()
     {
         chooser = std::make_unique<FileChooser>("Export MIDI file",
@@ -565,7 +626,11 @@ private:
     core::Note originalNote;
     ComboBox trackSelector;
     TextButton arrangementButton, pianoRollButton, addTrackButton, addNoteButton;
-    TextButton saveButton, openButton, importMidiButton, exportMidiButton, exportWavButton, scanSamplesButton;
+    TextButton saveButton, openButton, importMidiButton, exportMidiButton, exportWavButton, importReferenceButton, scanSamplesButton;
+    ThreadPool importJobs{1};
+    AudioBuffer<float> referenceAudio;
+    File referenceFile;
+    kubilay::audio::AudioFileInfo referenceInfo;
     std::vector<kubilay::audio::SampleAsset> sampleCatalog;
     Slider tempoSlider;
     Label tempoLabel, statusLabel;
