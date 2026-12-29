@@ -38,6 +38,19 @@ int main()
           oversizedAudio.getMagnitude(1, 0, 4096) > 0.001f,
           "oversized host blocks still render every mixer lane");
 
+    // Sequencer events are built in a preallocated scratch MIDI buffer and do
+    // not mutate the MIDI buffer supplied by the host.
+    StudioProcessor sequencerProcessor;
+    sequencerProcessor.prepareToPlay(44100.0, 512);
+    sequencerProcessor.generatePattern();
+    sequencerProcessor.setPlaying(true);
+    juce::AudioBuffer<float> sequencerAudio(2, 512);
+    juce::MidiBuffer hostMidi;
+    sequencerProcessor.processBlock(sequencerAudio, hostMidi);
+    check(sequencerAudio.getMagnitude(0, 0, 512) > 0.001f &&
+          hostMidi.getNumEvents() == 0,
+          "sequencer renders from preallocated MIDI storage without modifying host MIDI");
+
     // Real-time sampler: decode on the control thread, then render MIDI in fixed-size blocks.
     const auto fixtureFolder = juce::File::getSpecialLocation(juce::File::tempDirectory)
                                    .getChildFile("kub1lay_realtime_sampler_test");
