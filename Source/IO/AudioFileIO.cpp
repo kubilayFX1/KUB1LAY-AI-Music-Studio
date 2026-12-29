@@ -1,6 +1,8 @@
 #include "AudioFileIO.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <memory>
 
 namespace kubilay::audio {
