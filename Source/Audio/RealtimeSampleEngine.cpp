@@ -159,7 +159,7 @@ void RealtimeSampleEngine::handleMidi(const juce::MidiMessage& message) noexcept
 }
 
 void RealtimeSampleEngine::processBlock(juce::AudioBuffer<float>& output,
-                                        const juce::MidiBuffer& midi, int midiChannel) noexcept
+                                        const juce::MidiBuffer& midi, int midiChannel, int numSamples) noexcept
 {
     if (output.getNumChannels() == 0 || output.getNumSamples() == 0)
         return;
@@ -171,7 +171,9 @@ void RealtimeSampleEngine::processBlock(juce::AudioBuffer<float>& output,
     int eventPosition = 0;
     bool hasEvent = iterator.getNextEvent(message, eventPosition);
 
-    for (int frame = 0; frame < output.getNumSamples(); ++frame) {
+    const int framesToRender = numSamples < 0 ? output.getNumSamples()
+                                               : juce::jlimit(0, output.getNumSamples(), numSamples);
+    for (int frame = 0; frame < framesToRender; ++frame) {
         while (hasEvent && eventPosition <= frame) {
             if (midiChannel == 0 || message.getChannel() == midiChannel)
                 handleMidi(message);
