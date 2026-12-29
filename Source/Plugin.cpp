@@ -229,7 +229,7 @@ void StudioProcessor::processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer&
  }
  bool anySolo=false;for(int track=0;track<trackCount;++track)anySolo=anySolo||trackSoloParams[(size_t)track]->load()>0.5f;
  for(int track=0;track<trackCount;++track){
-  auto& lane=laneBuffers[(size_t)track];if(lane.getNumSamples()<b.getNumSamples())continue;lane.clear();
+  auto& lane=laneBuffers[(size_t)track];if(lane.getNumSamples()<b.getNumSamples())continue;lane.clear(0,b.getNumSamples());
   if(sampleEngines[(size_t)track].hasSample())sampleEngines[(size_t)track].processBlock(lane,midi,track+1);else synths[(size_t)track].renderNextBlock(lane,midi,0,b.getNumSamples());
   const bool muted=trackMuteParams[(size_t)track]->load()>0.5f;const bool solo=trackSoloParams[(size_t)track]->load()>0.5f;
   if(muted||(anySolo&&!solo))continue;
