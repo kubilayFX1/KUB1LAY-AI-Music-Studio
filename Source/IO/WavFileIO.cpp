@@ -16,8 +16,9 @@ bool exportWavFile(const core::Project& project,
     destination.reset();
     juce::WavAudioFormat wavFormat;
     auto output = std::make_unique<juce::MemoryOutputStream>(destination, true);
-    auto writer = wavFormat.createWriterFor(std::move(output), sampleRate, 2, 24,
-                                             juce::StringPairArray(), 0);
+    std::unique_ptr<juce::AudioFormatWriter> writer(
+        wavFormat.createWriterFor(output.release(), sampleRate, 2u, 24,
+                                  juce::StringPairArray(), 0));
     if (writer == nullptr) {
         error = "WAV encoder could not be created.";
         return false;
