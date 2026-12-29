@@ -28,7 +28,7 @@ juce_add_gui_app(StudioDesktop
   VERSION "0.2.0")
 target_sources(StudioDesktop PRIVATE Source/App/Main.cpp Source/Audio/AudioEngine.cpp Source/Audio/SampleLibrary.cpp Source/Audio/SamplePlayer.cpp Source/Core/ProjectModel.cpp Source/Core/ProjectJson.cpp Source/IO/MidiFileIO.cpp Source/IO/WavFileIO.cpp Source/IO/AudioFileIO.cpp Source/IO/ProjectAssetIO.cpp Source/Analysis/AudioAnalysis.cpp)
 target_compile_definitions(StudioDesktop PRIVATE ${DEFS})
-target_link_libraries(StudioDesktop PRIVATE juce::juce_gui_extra juce::juce_audio_basics juce::juce_audio_formats juce::juce_recommended_config_flags)
+target_link_libraries(StudioDesktop PRIVATE juce::juce_gui_extra juce::juce_audio_basics juce::juce_audio_formats juce::juce_cryptography juce::juce_recommended_config_flags)
 
 # Regression tests.
 juce_add_console_app(EngineTest)
@@ -40,7 +40,7 @@ add_executable(CoreModelTest)
 target_sources(CoreModelTest PRIVATE Tests/CoreModelTest.cpp Source/Audio/AudioEngine.cpp Source/Audio/SampleLibrary.cpp Source/Audio/SamplePlayer.cpp Source/Core/ProjectModel.cpp Source/Core/ProjectJson.cpp Source/IO/MidiFileIO.cpp Source/IO/WavFileIO.cpp Source/IO/AudioFileIO.cpp Source/IO/ProjectAssetIO.cpp Source/Analysis/AudioAnalysis.cpp)
 target_compile_features(CoreModelTest PRIVATE cxx_std_17)
 target_compile_definitions(CoreModelTest PRIVATE ${DEFS})
-target_link_libraries(CoreModelTest PRIVATE juce::juce_core juce::juce_audio_basics juce::juce_audio_formats)
+target_link_libraries(CoreModelTest PRIVATE juce::juce_core juce::juce_audio_basics juce::juce_audio_formats juce::juce_cryptography)
 
 enable_testing()
 add_test(NAME engine COMMAND EngineTest)

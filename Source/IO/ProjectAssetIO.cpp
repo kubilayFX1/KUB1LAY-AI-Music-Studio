@@ -1,6 +1,6 @@
 #include "ProjectAssetIO.h"
 
-#include <juce_core/cryptography/juce_SHA256.h>
+#include <juce_cryptography/hashing/juce_SHA256.h>
 #include <algorithm>
 
 namespace kubilay::audio {
