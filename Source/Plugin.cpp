@@ -9,23 +9,19 @@ struct Sound:juce::SynthesiserSound {
  int channel;
 };
 struct Voice:juce::SynthesiserVoice {
- explicit Voice(APVTS& p,int laneIndex):state(p),lane(laneIndex){}
+ explicit Voice(APVTS& p,int laneIndex):state(p),lane(laneIndex),cutoffParam(p.getRawParameterValue("cutoff")){const auto suffix=juce::String(laneIndex);adsrParams={p.getRawParameterValue("attack"+suffix),p.getRawParameterValue("decay"+suffix),p.getRawParameterValue("sustain"+suffix),p.getRawParameterValue("release"+suffix)};}
  bool canPlaySound(juce::SynthesiserSound* s) override{return dynamic_cast<Sound*>(s)!=nullptr;}
  void startNote(int n,float v,juce::SynthesiserSound*,int) override {
   note=n; freq=juce::MidiMessage::getMidiNoteInHertz(n); phase=0; age=0; amp=v*0.28f;
   env.setSampleRate(getSampleRate());
-  const auto suffix=juce::String(lane);
-  env.setParameters({*state.getRawParameterValue("attack"+suffix),
-                     *state.getRawParameterValue("decay"+suffix),
-                     *state.getRawParameterValue("sustain"+suffix),
-                     *state.getRawParameterValue("release"+suffix)});
+  env.setParameters({adsrParams[0]->load(),adsrParams[1]->load(),adsrParams[2]->load(),adsrParams[3]->load()});
   env.noteOn();
  }
  void stopNote(float,bool tail) override { if(tail) env.noteOff(); else {env.reset();clearCurrentNote();} }
  void pitchWheelMoved(int) override{} void controllerMoved(int,int) override{}
  void renderNextBlock(juce::AudioBuffer<float>& out,int start,int count) override {
   if(!isVoiceActive()) return; const auto sr=getSampleRate();
-  const auto cut=juce::jmin(state.getRawParameterValue("cutoff")->load(),(float)sr*0.45f);
+  const auto cut=juce::jmin(cutoffParam->load(),(float)sr*0.45f);
   const auto k=1.0f-std::exp(-juce::MathConstants<float>::twoPi*cut/(float)sr);
   for(int i=start;i<start+count;++i,++age) {
    float x=0;
@@ -37,7 +33,7 @@ struct Voice:juce::SynthesiserVoice {
    if(!env.isActive()){clearCurrentNote();break;}
   }
  }
- APVTS& state; const int lane; juce::ADSR env; double phase=0,freq=440; float amp=0,low=0; int note=60,age=0;
+ APVTS& state; const int lane; std::atomic<float>* cutoffParam; std::array<std::atomic<float>*,4> adsrParams{}; juce::ADSR env; double phase=0,freq=440; float amp=0,low=0; int note=60,age=0;
 };
 APVTS::ParameterLayout parameters() {
  auto p=[](const char* id,const char* name,float lo,float hi,float def){
@@ -187,7 +183,7 @@ struct Editor:juce::AudioProcessorEditor,juce::Timer {
    adsrAttachments[(size_t)i]=std::make_unique<APVTS::SliderAttachment>(owner.params,juce::String(ids[i])+suffix,adsrSliders[i]);
  }
  void refresh(){for(int t=0;t<4;++t)for(int s=0;s<16;++s)grid[t][s].setToggleState(owner.isStepOn(t,s),juce::dontSendNotification);}
- void timerCallback() override {int head=owner.getPlayhead();for(int t=0;t<4;++t){const auto suffix=juce::String(t);const bool muted=owner.params.getRawParameterValue("mute"+suffix)->load()>0.5f;const bool solo=owner.params.getRawParameterValue("solo"+suffix)->load()>0.5f;muteButtons[t].setToggleState(muted,juce::dontSendNotification);soloButtons[t].setToggleState(solo,juce::dontSendNotification);for(int s=0;s<16;++s)grid[t][s].setColour(juce::TextButton::textColourOffId,owner.isPlaying()&&s==head?juce::Colours::white:juce::Colour(0xffb8bad0));}}
+ void timerCallback() override {int head=owner.getPlayhead();for(int t=0;t<4;++t){const auto suffix=juce::String(t);const bool muted=owner.trackMuteParams[(size_t)track]->load()>0.5f;const bool solo=owner.trackSoloParams[(size_t)track]->load()>0.5f;muteButtons[t].setToggleState(muted,juce::dontSendNotification);soloButtons[t].setToggleState(solo,juce::dontSendNotification);for(int s=0;s<16;++s)grid[t][s].setColour(juce::TextButton::textColourOffId,owner.isPlaying()&&s==head?juce::Colours::white:juce::Colour(0xffb8bad0));}}
  StudioProcessor& owner; juce::Label title,sub,labels[4],bpmLabel,masterLabel;
  juce::Label mixerLabels[4]; juce::Slider volumeSliders[4],panSliders[4]; juce::TextButton muteButtons[4],soloButtons[4];
  std::array<std::unique_ptr<APVTS::SliderAttachment>,4> volumeAttachments,panAttachments;
@@ -200,7 +196,8 @@ struct Editor:juce::AudioProcessorEditor,juce::Timer {
 
 StudioProcessor::StudioProcessor():AudioProcessor(BusesProperties().withOutput("Output",juce::AudioChannelSet::stereo(),true)),params(*this,nullptr,"STATE",parameters()){
  for(auto& row:pattern)for(auto& step:row)step.store(false);
- for(int t=0;t<trackCount;++t){synths[(size_t)t].addSound(new Sound(t+1));for(int i=0;i<6;++i)synths[(size_t)t].addVoice(new Voice(params,t));}
+ masterGainParam=params.getRawParameterValue("gain");
+ for(int t=0;t<trackCount;++t){const auto suffix=juce::String(t);trackVolumeParams[(size_t)t]=params.getRawParameterValue("volume"+suffix);trackPanParams[(size_t)t]=params.getRawParameterValue("pan"+suffix);trackMuteParams[(size_t)t]=params.getRawParameterValue("mute"+suffix);trackSoloParams[(size_t)t]=params.getRawParameterValue("solo"+suffix);synths[(size_t)t].addSound(new Sound(t+1));for(int i=0;i<6;++i)synths[(size_t)t].addVoice(new Voice(params,t));}
 }
 void StudioProcessor::prepareToPlay(double sr,int maxBlock){currentSampleRate=sr;for(auto& laneSynth:synths)laneSynth.setCurrentPlaybackSampleRate(sr);for(auto& engine:sampleEngines)engine.prepare(sr);for(auto& lane:laneBuffers)lane.setSize(2,juce::jmax(1,maxBlock),false,false,true);samplesUntilStep=0;}
 void StudioProcessor::releaseResources(){for(auto& laneSynth:synths)laneSynth.allNotesOff(0,false);for(auto& engine:sampleEngines)engine.reset();}
@@ -221,17 +218,17 @@ void StudioProcessor::processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer&
    for(int t=0;t<4;++t)if(pattern[(size_t)t][(size_t)s].load()){float vel=t==Drums?0.85f:t==Sub808?0.95f:0.72f;midi.addEvent(juce::MidiMessage::noteOn(t+1,notes[t],vel),i);midi.addEvent(juce::MidiMessage::noteOff(t+1,notes[t]),off);}
    playhead.store((s+1)%16);samplesUntilStep+=len;}samplesUntilStep-=1.0;}
  }
- bool anySolo=false;for(int track=0;track<trackCount;++track)anySolo=anySolo||params.getRawParameterValue("solo"+juce::String(track))->load()>0.5f;
+ bool anySolo=false;for(int track=0;track<trackCount;++track)anySolo=anySolo||trackSoloParams[(size_t)track]->load()>0.5f;
  for(int track=0;track<trackCount;++track){
   auto& lane=laneBuffers[(size_t)track];if(lane.getNumSamples()<b.getNumSamples())continue;lane.clear();
   if(sampleEngines[(size_t)track].hasSample())sampleEngines[(size_t)track].processBlock(lane,midi,track+1);else synths[(size_t)track].renderNextBlock(lane,midi,0,b.getNumSamples());
-  const auto suffix=juce::String(track);const bool muted=params.getRawParameterValue("mute"+suffix)->load()>0.5f;const bool solo=params.getRawParameterValue("solo"+suffix)->load()>0.5f;
+  const auto suffix=juce::String(track);const bool muted=trackMuteParams[(size_t)track]->load()>0.5f;const bool solo=trackSoloParams[(size_t)track]->load()>0.5f;
   if(muted||(anySolo&&!solo))continue;
-  const float gain=params.getRawParameterValue("volume"+suffix)->load();const float pan=params.getRawParameterValue("pan"+suffix)->load();
+  const float gain=trackVolumeParams[(size_t)track]->load();const float pan=trackPanParams[(size_t)track]->load();
   const float left=gain*std::sqrt(0.5f*(1.0f-pan));const float right=gain*std::sqrt(0.5f*(1.0f+pan));
   for(int sample=0;sample<b.getNumSamples();++sample){b.addSample(0,sample,lane.getSample(0,sample)*left);if(b.getNumChannels()>1) b.addSample(1,sample,lane.getSample(1,sample)*right);}
  }
- b.applyGain(*params.getRawParameterValue("gain"));
+ b.applyGain(masterGainParam->load());
 }
 juce::AudioProcessorEditor* StudioProcessor::createEditor(){return new Editor(*this);}
 void StudioProcessor::getStateInformation(juce::MemoryBlock& d){
