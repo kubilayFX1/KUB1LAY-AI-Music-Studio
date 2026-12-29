@@ -148,11 +148,31 @@ public:
                 {
                     const float x = (float)left + (float)clip.startTick / (float)project.ppq * cellWidth * 4.0f;
                     const float w = (float)clip.lengthTicks / (float)project.ppq * cellWidth * 4.0f;
-                    g.setColour(Colour(0xff7856c9));
+                    const bool isAudioTrack = project.tracks[(size_t)row].type == core::TrackType::Audio;
+                    g.setColour(isAudioTrack ? Colour(0xff203b49) : Colour(0xff7856c9));
                     g.fillRoundedRectangle(x + 2.0f, (float)y + 8.0f, jmax(8.0f, w - 4.0f), (float)rowHeight - 24.0f, 5.0f);
+                    if (isAudioTrack && !referenceWaveform.empty() && w > 16.0f)
+                    {
+                        const float waveformLeft = x + 7.0f;
+                        const float waveformWidth = jmax(1.0f, w - 14.0f);
+                        const float waveformCentre = (float)y + 43.0f;
+                        const float waveformHalfHeight = 15.0f;
+                        const auto pointCount = referenceWaveform.size();
+                        g.setColour(Colour(0xff62d6c5));
+                        for (size_t point = 0; point < pointCount; ++point)
+                        {
+                            const auto& envelope = referenceWaveform[point];
+                            const float px = waveformLeft + (pointCount > 1
+                                ? (float)point * waveformWidth / (float)(pointCount - 1) : waveformWidth * 0.5f);
+                            const float maximum = jlimit(-1.0f, 1.0f, envelope.maximum);
+                            const float minimum = jlimit(-1.0f, 1.0f, envelope.minimum);
+                            g.drawLine(px, waveformCentre - maximum * waveformHalfHeight,
+                                       px, waveformCentre - minimum * waveformHalfHeight, 1.0f);
+                        }
+                    }
                     g.setColour(Colours::white);
                     g.setFont(11.0f);
-                    g.drawText(clip.name, (int)x + 8, y + 8, jmax(10, (int)w - 12), rowHeight - 24, Justification::centredLeft);
+                    g.drawText(clip.name, (int)x + 8, y + 8, jmax(10, (int)w - 12), 16, Justification::centredLeft);
                 }
             }
         }
@@ -417,6 +437,7 @@ private:
                 AudioBuffer<float> restoredReferenceAudio;
                 File restoredReferenceFile;
                 kubilay::audio::AudioFileInfo restoredReferenceInfo;
+                std::vector<kubilay::audio::AudioWaveformPoint> restoredReferenceWaveform;
                 const core::Clip* referenceClip = nullptr;
                 for (const auto& track : candidate.tracks) {
                     if (track.type != core::TrackType::Audio) continue;
@@ -437,6 +458,11 @@ private:
                         reportError("Could not decode project reference audio: " + String(error));
                         return;
                     }
+                    if (!kubilay::audio::buildAudioWaveform(
+                            restoredReferenceAudio, 1600, restoredReferenceWaveform, error)) {
+                        reportError("Could not build project reference waveform: " + String(error));
+                        return;
+                    }
                     restoredReferenceFile = assetFile;
                 }
 
@@ -445,6 +471,7 @@ private:
                 referenceAudio = std::move(restoredReferenceAudio);
                 referenceFile = restoredReferenceFile;
                 referenceInfo = restoredReferenceInfo;
+                referenceWaveform = std::move(restoredReferenceWaveform);
                 selectedTrackIndex = 0;
                 selectedNoteIndex = -1;
                 refreshTrackSelector();
@@ -511,9 +538,13 @@ private:
             kubilay::audio::AudioSignalMetrics metrics;
             const bool analyzedSuccessfully = decodedSuccessfully &&
                 kubilay::audio::analyzeAudioBuffer(decoded, metrics, error);
-            const bool success = decodedSuccessfully && analyzedSuccessfully;
+            std::vector<kubilay::audio::AudioWaveformPoint> waveform;
+            const bool waveformBuilt = decodedSuccessfully && analyzedSuccessfully &&
+                kubilay::audio::buildAudioWaveform(decoded, 1600, waveform, error);
+            const bool success = decodedSuccessfully && analyzedSuccessfully && waveformBuilt;
             MessageManager::callAsync([safe = workspace, source = file, data = std::move(decoded),
                                       info = std::move(metadata), signal = metrics,
+                                      envelope = std::move(waveform),
                                       message = std::move(error), success]() mutable
             {
                 if (safe == nullptr) return;
@@ -525,6 +556,8 @@ private:
                 safe->referenceAudio = std::move(data);
                 safe->referenceFile = source;
                 safe->referenceInfo = info;
+                safe->referenceWaveform = std::move(envelope);
+                safe->repaint();
                 const auto duration = String(info.durationSeconds, 2);
                 safe->showStatus("Reference loaded: " + source.getFileName() + " | " +
                     String(info.sampleRate, 0) + " Hz | " + String(info.channelCount) +
@@ -700,6 +733,7 @@ private:
     TextButton saveButton, openButton, importMidiButton, exportMidiButton, exportWavButton, importReferenceButton, scanSamplesButton;
     ThreadPool importJobs{1};
     AudioBuffer<float> referenceAudio;
+    std::vector<kubilay::audio::AudioWaveformPoint> referenceWaveform;
     File referenceFile;
     File currentProjectFile;
     kubilay::audio::AudioFileInfo referenceInfo;
