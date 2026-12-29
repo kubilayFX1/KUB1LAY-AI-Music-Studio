@@ -64,6 +64,16 @@ struct Editor:juce::AudioProcessorEditor,juce::Timer {
   stop.setButtonText("STOP"); stop.onClick=[this]{owner.setPlaying(false);}; addAndMakeVisible(stop);
   gen.setButtonText("GENERATE PATTERN"); gen.setColour(juce::TextButton::buttonColourId,juce::Colour(0xff267f78));
   gen.onClick=[this]{owner.generatePattern();refresh();}; addAndMakeVisible(gen);
+  trackSelect.addItem("MELODY",1); trackSelect.addItem("DRUMS",2);
+  trackSelect.addItem("BASS",3); trackSelect.addItem("808",4);
+  trackSelect.setSelectedId(1,juce::dontSendNotification);
+  addAndMakeVisible(trackSelect);
+  rootNoteLabel.setText("ROOT",juce::dontSendNotification);
+  rootNoteLabel.setColour(juce::Label::textColourId,juce::Colour(0xff9295b5));
+  addAndMakeVisible(rootNoteLabel);
+  rootNote.setRange(0,127,1); rootNote.setValue(60);
+  rootNote.setTextBoxStyle(juce::Slider::TextBoxRight,false,42,22);
+  addAndMakeVisible(rootNote);
   sampleButton.setButtonText("LOAD SAMPLE");
   sampleButton.setColour(juce::TextButton::buttonColourId,juce::Colour(0xff267f78));
   sampleButton.onClick=[this]{
@@ -77,14 +87,14 @@ struct Editor:juce::AudioProcessorEditor,juce::Timer {
      const auto file=chooser.getResult();
      if(!file.existsAsFile()) return;
      std::string error;
-     if(safeThis->owner.loadInstrumentSample(file,60,error))
+     if(safeThis->owner.loadInstrumentSample(safeThis->trackSelect.getSelectedId()-1,file,(int)safeThis->rootNote.getValue(),error))
       safeThis->sampleStatus.setText("SAMPLE: "+file.getFileName(),juce::dontSendNotification);
      else
       safeThis->sampleStatus.setText("LOAD FAILED: "+juce::String(error),juce::dontSendNotification);
     });
   };
   addAndMakeVisible(sampleButton);
-  sampleStatus.setText("NO SAMPLE LOADED  •  ROOT MIDI 60",juce::dontSendNotification);
+  sampleStatus.setText("Select a lane, set root MIDI note, then load a sample.",juce::dontSendNotification);
   sampleStatus.setColour(juce::Label::textColourId,juce::Colour(0xff9295b5));
   addAndMakeVisible(sampleStatus);
 
@@ -108,14 +118,14 @@ struct Editor:juce::AudioProcessorEditor,juce::Timer {
   title.setBounds(28,17,520,35); sub.setBounds(30,54,520,22); bpmLabel.setBounds(620,25,45,25); bpm.setBounds(660,20,180,34);
   int ys[4]={157,211,265,319}; for(int t=0;t<4;++t){labels[t].setBounds(32,ys[t],112,30);for(int s=0;s<16;++s)grid[t][s].setBounds(154+s*42,ys[t],34,30);}
   play.setBounds(30,445,92,38); stop.setBounds(130,445,92,38); gen.setBounds(238,445,180,38);
-  sampleButton.setBounds(430,445,130,38); sampleStatus.setBounds(430,478,420,20);
-  masterLabel.setBounds(620,450,65,24); master.setBounds(685,445,160,30);
+  trackSelect.setBounds(430,445,112,30); rootNoteLabel.setBounds(548,445,42,24); rootNote.setBounds(590,445,82,30); sampleButton.setBounds(680,445,130,38); sampleStatus.setBounds(430,478,420,20);
+  masterLabel.setBounds(620,62,65,24); master.setBounds(685,58,160,30);
  }
  private:
  void refresh(){for(int t=0;t<4;++t)for(int s=0;s<16;++s)grid[t][s].setToggleState(owner.isStepOn(t,s),juce::dontSendNotification);}
  void timerCallback() override {int head=owner.getPlayhead();for(int t=0;t<4;++t)for(int s=0;s<16;++s)grid[t][s].setColour(juce::TextButton::textColourOffId,owner.isPlaying()&&s==head?juce::Colours::white:juce::Colour(0xffb8bad0));}
  StudioProcessor& owner; juce::Label title,sub,labels[4],bpmLabel,masterLabel;
- juce::TextButton grid[4][16],play,stop,gen,sampleButton; juce::Label sampleStatus; juce::Slider bpm,master;
+ juce::TextButton grid[4][16],play,stop,gen,sampleButton; juce::Label sampleStatus,rootNoteLabel; juce::ComboBox trackSelect; juce::Slider rootNote,bpm,master;
  std::unique_ptr<juce::FileChooser> sampleChooser;
  std::unique_ptr<APVTS::SliderAttachment> attachment;
 };
@@ -125,12 +135,12 @@ StudioProcessor::StudioProcessor():AudioProcessor(BusesProperties().withOutput("
  for(auto& row:pattern)for(auto& step:row)step.store(false);
  synth.addSound(new Sound()); for(int i=0;i<24;++i)synth.addVoice(new Voice(params));
 }
-void StudioProcessor::prepareToPlay(double sr,int){currentSampleRate=sr;synth.setCurrentPlaybackSampleRate(sr);sampleEngine.prepare(sr);samplesUntilStep=0;}
-void StudioProcessor::releaseResources(){synth.allNotesOff(0,false);sampleEngine.reset();}
-void StudioProcessor::reset(){synth.allNotesOff(0,false);samplesUntilStep=0;}
+void StudioProcessor::prepareToPlay(double sr,int){currentSampleRate=sr;synth.setCurrentPlaybackSampleRate(sr);for(auto& engine:sampleEngines)engine.prepare(sr);samplesUntilStep=0;}
+void StudioProcessor::releaseResources(){synth.allNotesOff(0,false);for(auto& engine:sampleEngines)engine.reset();}
+void StudioProcessor::reset(){synth.allNotesOff(0,false);for(auto& engine:sampleEngines)engine.reset();samplesUntilStep=0;}
 void StudioProcessor::toggleStep(int t,int s){if(t>=0&&t<4&&s>=0&&s<16)pattern[(size_t)t][(size_t)s].store(!pattern[(size_t)t][(size_t)s].load());}
 bool StudioProcessor::isStepOn(int t,int s)const{return t>=0&&t<4&&s>=0&&s<16?pattern[(size_t)t][(size_t)s].load():false;}
-void StudioProcessor::setPlaying(bool v){playing.store(v);if(v){playhead.store(0);samplesUntilStep=0;}else synth.allNotesOff(0,true);}
+void StudioProcessor::setPlaying(bool v){playing.store(v);if(v){playhead.store(0);samplesUntilStep=0;}else {synth.allNotesOff(0,true);for(auto& engine:sampleEngines)engine.reset();}}
 void StudioProcessor::generatePattern(){
  for(int s=0;s<16;++s){pattern[Melody][s].store(s==0||s==3||s==6||s==10||s==12||s==14);
  pattern[Drums][s].store(s%4==0||s==4||s==12||s==14);pattern[Bass][s].store(s==0||s==6||s==8||s==12);
@@ -141,10 +151,10 @@ void StudioProcessor::processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer&
  if(playing.load()){double len=currentSampleRate*60.0/(double)bpm.load()/4.0;
   for(int i=0;i<b.getNumSamples();++i){if(samplesUntilStep<=0){int s=playhead.load()%16;int off=juce::jmin(b.getNumSamples()-1,i+(int)(len*0.45));
    int notes[4]={60+(s%7)+((s%4==0)?12:0),s%4==0?120:(s%4==2?122:121),36+(s%3)*5,36+(s%2)*12};
-   for(int t=0;t<4;++t)if(pattern[(size_t)t][(size_t)s].load()){float vel=t==Drums?0.85f:t==Sub808?0.95f:0.72f;midi.addEvent(juce::MidiMessage::noteOn(1,notes[t],vel),i);midi.addEvent(juce::MidiMessage::noteOff(1,notes[t]),off);}
+   for(int t=0;t<4;++t)if(pattern[(size_t)t][(size_t)s].load()){float vel=t==Drums?0.85f:t==Sub808?0.95f:0.72f;midi.addEvent(juce::MidiMessage::noteOn(t+1,notes[t],vel),i);midi.addEvent(juce::MidiMessage::noteOff(t+1,notes[t]),off);}
    playhead.store((s+1)%16);samplesUntilStep+=len;}samplesUntilStep-=1.0;}
  }
- if(sampleEngine.hasSample()) sampleEngine.processBlock(b,midi); else synth.renderNextBlock(b,midi,0,b.getNumSamples());
+ if(hasAnyInstrumentSample()){for(int track=0;track<trackCount;++track)sampleEngines[(size_t)track].processBlock(b,midi,track+1);}else synth.renderNextBlock(b,midi,0,b.getNumSamples());
  b.applyGain(*params.getRawParameterValue("gain"));
 }
 juce::AudioProcessorEditor* StudioProcessor::createEditor(){return new Editor(*this);}
