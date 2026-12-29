@@ -69,6 +69,8 @@ private:
     std::array<juce::AudioBuffer<float>, trackCount> laneBuffers;
     std::array<kubilay::audio::RealtimeSampleEngine, trackCount> sampleEngines;
     std::array<std::vector<SampleZoneAssignment>, trackCount> sampleZones{};
+    std::array<std::atomic<float>*,trackCount> trackVolumeParams{},trackPanParams{},trackMuteParams{},trackSoloParams{};
+    std::atomic<float>* masterGainParam=nullptr;
     std::array<std::array<std::atomic<bool>,stepCount>,trackCount> pattern;
     std::atomic<float> bpm{100.0f};
     std::atomic<bool> playing{false};
