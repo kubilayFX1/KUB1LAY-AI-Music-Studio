@@ -51,6 +51,9 @@ public:
     bool hasInstrumentSample(int track) const noexcept {
         return track >= 0 && track < trackCount && sampleEngines[static_cast<size_t>(track)].hasSample();
     }
+    int getInstrumentZoneCount(int track) const noexcept {
+        return track >= 0 && track < trackCount ? sampleEngines[static_cast<size_t>(track)].getZoneCount() : 0;
+    }
     bool hasAnyInstrumentSample() const noexcept {
         for (const auto& engine : sampleEngines) if (engine.hasSample()) return true;
         return false;
