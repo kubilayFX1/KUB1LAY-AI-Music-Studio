@@ -39,6 +39,7 @@ target_link_libraries(EngineTest PRIVATE juce::juce_audio_utils)
 add_executable(CoreModelTest)
 target_sources(CoreModelTest PRIVATE Tests/CoreModelTest.cpp Source/Audio/AudioEngine.cpp Source/Audio/SampleLibrary.cpp Source/Audio/SamplePlayer.cpp Source/Core/ProjectModel.cpp Source/Core/ProjectJson.cpp Source/IO/MidiFileIO.cpp Source/IO/WavFileIO.cpp Source/IO/AudioFileIO.cpp Source/Analysis/AudioAnalysis.cpp)
 target_compile_features(CoreModelTest PRIVATE cxx_std_17)
+target_compile_definitions(CoreModelTest PRIVATE ${DEFS})
 target_link_libraries(CoreModelTest PRIVATE juce::juce_core juce::juce_audio_basics juce::juce_audio_formats)
 
 enable_testing()
