@@ -162,8 +162,15 @@ void StudioProcessor::getStateInformation(juce::MemoryBlock& d){
  auto st=params.copyState();
  for(int t=0;t<4;++t){
   for(int step=0;step<16;++step)st.setProperty("p"+juce::String(t)+"_"+juce::String(step),isStepOn(t,step),nullptr);
-  st.setProperty("samplePath"+juce::String(t),samplePaths[(size_t)t],nullptr);
-  st.setProperty("sampleRoot"+juce::String(t),sampleRoots[(size_t)t],nullptr);
+  const auto& zones=sampleZones[(size_t)t];
+  st.setProperty("zoneCount"+juce::String(t),(int)zones.size(),nullptr);
+  for(size_t z=0;z<zones.size();++z){
+   const auto prefix="zone"+juce::String(t)+"_"+juce::String((int)z)+"_";
+   st.setProperty(prefix+"path",zones[z].path,nullptr);
+   st.setProperty(prefix+"low",zones[z].low,nullptr);
+   st.setProperty(prefix+"high",zones[z].high,nullptr);
+   st.setProperty(prefix+"root",zones[z].root,nullptr);
+  }
  }
  st.setProperty("bpm",getBpm(),nullptr);
  if(auto x=st.createXml())copyXmlToBinary(*x,d);
@@ -173,11 +180,18 @@ void StudioProcessor::setStateInformation(const void* data,int size){
   auto st=juce::ValueTree::fromXml(*x);params.replaceState(st);setBpm((float)st.getProperty("bpm",100.0));
   for(int t=0;t<4;++t){
    for(int step=0;step<16;++step)pattern[(size_t)t][(size_t)step].store((bool)st.getProperty("p"+juce::String(t)+"_"+juce::String(step),false));
-   const juce::String path=st.getProperty("samplePath"+juce::String(t),juce::String{}).toString();
-   const int root=(int)st.getProperty("sampleRoot"+juce::String(t),60);
-   if(path.isNotEmpty() && juce::File(path).existsAsFile()){
-    std::string error;loadInstrumentSample(t,juce::File(path),root,error);
-   }else clearInstrumentSample(t);
+   clearInstrumentSample(t);
+   const int zoneCount=juce::jlimit(0,kubilay::audio::RealtimeSampleEngine::maximumZones,(int)st.getProperty("zoneCount"+juce::String(t),0));
+   for(int z=0;z<zoneCount;++z){
+    const auto prefix="zone"+juce::String(t)+"_"+juce::String(z)+"_";
+    const juce::String path=st.getProperty(prefix+"path",juce::String{}).toString();
+    const int low=(int)st.getProperty(prefix+"low",0);
+    const int high=(int)st.getProperty(prefix+"high",127);
+    const int root=(int)st.getProperty(prefix+"root",60);
+    if(path.isNotEmpty() && juce::File(path).existsAsFile()){
+     std::string error;addInstrumentSampleZone(t,juce::File(path),low,high,root,error);
+    }
+   }
   }
  }
 }
