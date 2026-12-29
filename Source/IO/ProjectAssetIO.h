@@ -14,6 +14,11 @@ bool importAudioReferenceIntoProject(const juce::File& sourceFile,
                                      std::string& assetId,
                                      std::string& error);
 
+// Adds or updates an Arrangement audio clip linked to a persisted project asset.
+bool addAudioReferenceClipToProject(core::Project& project, const std::string& assetId,
+                                    const std::string& clipName, double durationSeconds,
+                                    std::string& error);
+
 // Copies already-recorded project assets when a project is saved to another folder.
 bool copyProjectAssets(const core::Project& project,
                        const juce::File& sourceProjectDirectory,

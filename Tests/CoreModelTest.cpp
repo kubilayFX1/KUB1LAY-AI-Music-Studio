@@ -246,6 +246,26 @@ int main() {
           "WAV reference is copied into the project Assets folder");
     check(!persistedAssetId.empty() && assetProject.assets.size() == 1,
           "persisted reference is registered as a project asset");
+    check(kubilay::audio::addAudioReferenceClipToProject(
+              assetProject, persistedAssetId, "test-kick", 0.1, importError),
+          "persisted reference is added to the Arrangement");
+    const auto audioTrack = std::find_if(assetProject.tracks.begin(), assetProject.tracks.end(),
+        [](const Track& item) { return item.type == TrackType::Audio; });
+    check(audioTrack != assetProject.tracks.end() && audioTrack->clips.size() == 1,
+          "Arrangement creates one dedicated audio track and clip");
+    if (audioTrack != assetProject.tracks.end() && !audioTrack->clips.empty()) {
+        check(audioTrack->clips[0].sourceAssetId == persistedAssetId &&
+              audioTrack->clips[0].lengthTicks == 160,
+              "Arrangement clip references the saved asset and uses the source duration");
+    }
+    check(kubilay::audio::addAudioReferenceClipToProject(
+              assetProject, persistedAssetId, "test-kick", 0.1, importError),
+          "re-adding the same audio asset to Arrangement succeeds");
+    const auto deduplicatedAudioTrack = std::find_if(assetProject.tracks.begin(), assetProject.tracks.end(),
+        [](const Track& item) { return item.type == TrackType::Audio; });
+    check(deduplicatedAudioTrack != assetProject.tracks.end() &&
+          deduplicatedAudioTrack->clips.size() == 1,
+          "re-saving the same reference does not create duplicate Arrangement clips");
     if (!assetProject.assets.empty()) {
         const auto persistedFile = assetProjectFolder.getChildFile(assetProject.assets[0].relativePath);
         check(persistedFile.existsAsFile() && persistedFile.getSize() == sampleFile.getSize(),
@@ -268,6 +288,12 @@ int main() {
               assetRestored.assets[0].relativePath == assetProject.assets[0].relativePath &&
               assetRestored.assets[0].contentHash == assetProject.assets[0].contentHash,
               "audio asset identity and relative path survive project save/load");
+        const auto restoredAudioTrack = std::find_if(assetRestored.tracks.begin(), assetRestored.tracks.end(),
+            [](const Track& item) { return item.type == TrackType::Audio; });
+        check(restoredAudioTrack != assetRestored.tracks.end() &&
+              restoredAudioTrack->clips.size() == 1 &&
+              restoredAudioTrack->clips[0].sourceAssetId == persistedAssetId,
+              "Arrangement audio clip survives project JSON save/load");
 
         check(kubilay::audio::copyProjectAssets(assetProject, assetProjectFolder,
                                                 relocatedProjectFolder, importError),

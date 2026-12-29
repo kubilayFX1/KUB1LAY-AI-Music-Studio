@@ -2,6 +2,9 @@
 
 #include <juce_cryptography/hashing/juce_SHA256.h>
 #include <algorithm>
+#include <cmath>
+#include <iterator>
+#include <limits>
 
 namespace kubilay::audio {
 namespace {
@@ -135,6 +138,70 @@ bool importAudioReferenceIntoProject(const juce::File& sourceFile,
         assetId.clear();
         return false;
     }
+    return true;
+}
+
+bool addAudioReferenceClipToProject(core::Project& project, const std::string& assetId,
+                                    const std::string& clipName, double durationSeconds,
+                                    std::string& error)
+{
+    error.clear();
+    if (assetId.empty() || !std::isfinite(durationSeconds) || durationSeconds <= 0.0) {
+        error = "Audio clip requires a valid asset ID and positive duration.";
+        return false;
+    }
+
+    const auto assetExists = std::any_of(project.assets.begin(), project.assets.end(),
+        [&assetId](const core::Asset& asset) { return asset.id == assetId; });
+    if (!assetExists) {
+        error = "Audio clip cannot reference an asset that is not in the project.";
+        return false;
+    }
+
+    const long double ticks = static_cast<long double>(durationSeconds) *
+                              static_cast<long double>(project.tempoBpm) *
+                              static_cast<long double>(project.ppq) / 60.0L;
+    if (!std::isfinite(static_cast<double>(ticks)) || ticks < 1.0L ||
+        ticks > static_cast<long double>(std::numeric_limits<std::int64_t>::max())) {
+        error = "Audio duration is outside the supported Arrangement range.";
+        return false;
+    }
+    const auto clipLength = static_cast<std::int64_t>(std::llround(ticks));
+
+    auto candidate = project;
+    auto track = std::find_if(candidate.tracks.begin(), candidate.tracks.end(),
+        [](const core::Track& item) { return item.type == core::TrackType::Audio; });
+    if (track == candidate.tracks.end()) {
+        core::Track audioTrack;
+        audioTrack.id = "audio-track-" +
+            juce::Uuid().toString().removeCharacters("{}").toStdString();
+        audioTrack.name = "REFERENCE AUDIO";
+        audioTrack.type = core::TrackType::Audio;
+        candidate.tracks.push_back(std::move(audioTrack));
+        track = std::prev(candidate.tracks.end());
+    }
+
+    auto clip = std::find_if(track->clips.begin(), track->clips.end(),
+        [&assetId](const core::Clip& item) { return item.sourceAssetId == assetId; });
+    if (clip == track->clips.end()) {
+        core::Clip audioClip;
+        audioClip.id = "audio-clip-" +
+            juce::Uuid().toString().removeCharacters("{}").toStdString();
+        audioClip.name = clipName.empty() ? "Audio Reference" : clipName;
+        audioClip.startTick = 0;
+        audioClip.lengthTicks = clipLength;
+        audioClip.sourceAssetId = assetId;
+        track->clips.push_back(std::move(audioClip));
+    } else {
+        clip->name = clipName.empty() ? clip->name : clipName;
+        clip->lengthTicks = clipLength;
+        clip->startTick = 0;
+    }
+
+    error = core::validateProject(candidate);
+    if (!error.empty())
+        return false;
+    project = std::move(candidate);
     return true;
 }
 

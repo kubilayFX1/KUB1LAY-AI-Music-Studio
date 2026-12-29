@@ -383,6 +383,13 @@ private:
                         reportError("Reference audio could not be stored in the project: " + String(assetError));
                         return;
                     }
+                    if (!kubilay::audio::addAudioReferenceClipToProject(
+                            candidate, importedAssetId,
+                            referenceFile.getFileNameWithoutExtension().toStdString(),
+                            referenceInfo.durationSeconds, assetError)) {
+                        reportError("Reference audio could not be added to the Arrangement: " + String(assetError));
+                        return;
+                    }
                 }
                 if (!file.replaceWithText(core::projectToJson(candidate))) {
                     reportError("Project file could not be written.");
