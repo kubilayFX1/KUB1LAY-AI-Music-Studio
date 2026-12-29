@@ -3,6 +3,7 @@
 #include "../Core/ProjectJson.h"
 #include "../IO/MidiFileIO.h"
 #include "../IO/WavFileIO.h"
+#include "../Audio/SampleLibrary.h"
 
 using namespace juce;
 namespace core = kubilay::core;
@@ -27,6 +28,7 @@ public:
         addAndMakeVisible(importMidiButton);
         addAndMakeVisible(exportMidiButton);
         addAndMakeVisible(exportWavButton);
+        addAndMakeVisible(scanSamplesButton);
         addAndMakeVisible(statusLabel);
         addAndMakeVisible(trackSelector);
         addAndMakeVisible(tempoSlider);
@@ -41,6 +43,7 @@ public:
         importMidiButton.setButtonText("IMPORT MIDI");
         exportMidiButton.setButtonText("EXPORT MIDI");
         exportWavButton.setButtonText("EXPORT WAV");
+        scanSamplesButton.setButtonText("SCAN SAMPLES");
         statusLabel.setText("Ready", dontSendNotification);
         statusLabel.setColour(Label::textColourId, Colour(0xff858ba8));
         statusLabel.setFont(FontOptions(11.0f));
@@ -63,6 +66,7 @@ public:
         importMidiButton.onClick = [this] { chooseImportMidi(); };
         exportMidiButton.onClick = [this] { chooseExportMidi(); };
         exportWavButton.onClick = [this] { chooseExportWav(); };
+        scanSamplesButton.onClick = [this] { chooseSampleFolder(); };
 
         tempoSlider.setRange(50.0, 200.0, 1.0);
         tempoSlider.setValue(project.tempoBpm);
@@ -529,7 +533,7 @@ private:
     core::Note originalNote;
     ComboBox trackSelector;
     TextButton arrangementButton, pianoRollButton, addTrackButton, addNoteButton;
-    TextButton saveButton, openButton, importMidiButton, exportMidiButton, exportWavButton;
+    TextButton saveButton, openButton, importMidiButton, exportMidiButton, exportWavButton, scanSamplesButton;\n    std::vector<kubilay::audio::SampleAsset> sampleCatalog;
     Slider tempoSlider;
     Label tempoLabel, statusLabel;
     std::unique_ptr<FileChooser> chooser;
