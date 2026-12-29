@@ -32,8 +32,20 @@ public:
     void toggleStep(int,int);
     bool isStepOn(int,int) const;
     void generatePattern();
-    bool loadInstrumentSample(const juce::File& file, int rootNote, std::string& error) { return sampleEngine.loadSample(file, rootNote, error); }
-    void clearInstrumentSample() noexcept { sampleEngine.clearSample(); }
+    bool loadInstrumentSample(int track, const juce::File& file, int rootNote, std::string& error) {
+        if (track < 0 || track >= trackCount) { error = "Invalid instrument track."; return false; }
+        return sampleEngines[static_cast<size_t>(track)].loadSample(file, rootNote, error);
+    }
+    void clearInstrumentSample(int track) noexcept {
+        if (track >= 0 && track < trackCount) sampleEngines[static_cast<size_t>(track)].clearSample();
+    }
+    bool hasInstrumentSample(int track) const noexcept {
+        return track >= 0 && track < trackCount && sampleEngines[static_cast<size_t>(track)].hasSample();
+    }
+    bool hasAnyInstrumentSample() const noexcept {
+        for (const auto& engine : sampleEngines) if (engine.hasSample()) return true;
+        return false;
+    }
     void setPlaying(bool);
     bool isPlaying() const { return playing.load(); }
     void setBpm(float v) { bpm.store(juce::jlimit(50.0f,200.0f,v)); }
@@ -42,7 +54,7 @@ public:
     juce::AudioProcessorValueTreeState params;
 private:
     juce::Synthesiser synth;
-    kubilay::audio::RealtimeSampleEngine sampleEngine;
+    std::array<kubilay::audio::RealtimeSampleEngine, trackCount> sampleEngines;
     std::array<std::array<std::atomic<bool>,stepCount>,trackCount> pattern;
     std::atomic<float> bpm{100.0f};
     std::atomic<bool> playing{false};
