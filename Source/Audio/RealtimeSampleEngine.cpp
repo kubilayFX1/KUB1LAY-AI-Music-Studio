@@ -158,7 +158,8 @@ void RealtimeSampleEngine::processBlock(juce::AudioBuffer<float>& output,
             if (voice.releaseSamples >= 0) {
                 release = voice.releaseGain;
                 voice.releaseGain -= voice.releaseStep;
-                if (voice.releaseGain <= 0.0f) {
+                --voice.releaseSamples;
+                if (voice.releaseSamples <= 0 || voice.releaseGain <= 0.0f) {
                     voice.active = false;
                     continue;
                 }
@@ -167,8 +168,6 @@ void RealtimeSampleEngine::processBlock(juce::AudioBuffer<float>& output,
             left += l * level;
             right += r * level;
             voice.position += voice.increment;
-            if (voice.releaseSamples >= 0)
-                --voice.releaseSamples;
         }
 
         if (output.getNumChannels() == 1)
