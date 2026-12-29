@@ -53,12 +53,16 @@ APVTS::ParameterLayout parameters() {
   result.push_back(p(("decay"+suffix).toRawUTF8(),("Decay "+suffix).toRawUTF8(),0.001f,5.0f,0.15f));
   result.push_back(p(("sustain"+suffix).toRawUTF8(),("Sustain "+suffix).toRawUTF8(),0.0f,1.0f,0.75f));
   result.push_back(p(("release"+suffix).toRawUTF8(),("Release "+suffix).toRawUTF8(),0.01f,8.0f,0.18f));
+  result.push_back(p(("volume"+suffix).toRawUTF8(),("Track Volume "+suffix).toRawUTF8(),0.0f,1.0f,0.8f));
+  result.push_back(p(("pan"+suffix).toRawUTF8(),("Track Pan "+suffix).toRawUTF8(),-1.0f,1.0f,0.0f));
+  result.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"mute"+suffix,1},"Mute "+suffix,false));
+  result.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"solo"+suffix,1},"Solo "+suffix,false));
  }
  return {result.begin(),result.end()};
 }
 struct Editor:juce::AudioProcessorEditor,juce::Timer {
  explicit Editor(StudioProcessor& p):AudioProcessorEditor(p),owner(p) {
-  setSize(900,620);
+  setSize(900,760);
   title.setText("KUB1LAY  /  AI MUSIC STUDIO",juce::dontSendNotification);
   title.setFont(juce::Font(juce::FontOptions(25.0f,juce::Font::bold)));
   title.setColour(juce::Label::textColourId,juce::Colour(0xfff2efff)); addAndMakeVisible(title);
@@ -101,6 +105,7 @@ struct Editor:juce::AudioProcessorEditor,juce::Timer {
   }
   trackSelect.onChange=[this]{updateAdsrAttachments();};
   updateAdsrAttachments();
+  setupMixerControls();
   auto setupNoteControl=[this](juce::Label& label,juce::Slider& slider,const juce::String& name,int value){
    label.setText(name,juce::dontSendNotification);label.setColour(juce::Label::textColourId,juce::Colour(0xff9295b5));addAndMakeVisible(label);
    slider.setRange(0,127,1);slider.setValue(value);slider.setTextBoxStyle(juce::Slider::TextBoxRight,false,38,22);addAndMakeVisible(slider);
@@ -145,6 +150,7 @@ struct Editor:juce::AudioProcessorEditor,juce::Timer {
   g.fillRoundedRectangle(18,91,(float)getWidth()-36,300,12);
   g.setColour(juce::Colour(0xff1b2035));
   g.fillRoundedRectangle(18,410,(float)getWidth()-36,108,12);
+  g.setColour(juce::Colour(0xff1b2035)); g.fillRoundedRectangle(18,620,(float)getWidth()-36,124,12);
   g.setColour(juce::Colour(0xff353b58)); for(int i=0;i<=16;++i)g.drawVerticalLine(154+i*42,147,357);
   g.setColour(juce::Colour(0xffa6a9c4)); g.setFont(11);
   g.drawText("STEP SEQUENCER",32,105,160,20,juce::Justification::left);
@@ -157,8 +163,24 @@ struct Editor:juce::AudioProcessorEditor,juce::Timer {
   play.setBounds(30,548,92,38); stop.setBounds(130,548,92,38); gen.setBounds(238,548,180,38);
   trackSelect.setBounds(420,548,100,30); lowNoteLabel.setBounds(524,538,34,18); lowNote.setBounds(522,555,66,26); highNoteLabel.setBounds(592,538,40,18); highNote.setBounds(590,555,72,26); rootNoteLabel.setBounds(666,538,42,18); rootNote.setBounds(664,555,72,26); sampleButton.setBounds(742,548,108,38); sampleStatus.setBounds(420,584,450,20);
   masterLabel.setBounds(620,62,65,24); master.setBounds(685,58,160,30);
+  for(int t=0;t<4;++t){int x=28+t*216;mixerLabels[t].setBounds(x,628,180,18);volumeSliders[t].setBounds(x,648,180,26);panSliders[t].setBounds(x,677,180,26);muteButtons[t].setBounds(x,708,78,26);soloButtons[t].setBounds(x+84,708,78,26);}
+ }
  }
  private:
+ void setupMixerControls(){
+  const char* names[4]={"MELODY MIX","DRUMS MIX","BASS MIX","808 MIX"};
+  for(int t=0;t<4;++t){
+   mixerLabels[t].setText(names[t],juce::dontSendNotification);mixerLabels[t].setColour(juce::Label::textColourId,juce::Colour(0xffd8d5ed));addAndMakeVisible(mixerLabels[t]);
+   volumeSliders[t].setRange(0.0,1.0,0.01);volumeSliders[t].setTextBoxStyle(juce::Slider::TextBoxRight,false,42,20);addAndMakeVisible(volumeSliders[t]);
+   panSliders[t].setRange(-1.0,1.0,0.01);panSliders[t].setTextBoxStyle(juce::Slider::TextBoxRight,false,42,20);addAndMakeVisible(panSliders[t]);
+   muteButtons[t].setButtonText("MUTE");soloButtons[t].setButtonText("SOLO");muteButtons[t].setClickingTogglesState(true);soloButtons[t].setClickingTogglesState(true);
+   muteButtons[t].onClick=[this,t]{owner.params.getParameter("mute"+juce::String(t))->setValueNotifyingHost(muteButtons[t].getToggleState()?1.0f:0.0f);};
+   soloButtons[t].onClick=[this,t]{owner.params.getParameter("solo"+juce::String(t))->setValueNotifyingHost(soloButtons[t].getToggleState()?1.0f:0.0f);};
+   addAndMakeVisible(muteButtons[t]);addAndMakeVisible(soloButtons[t]);
+   volumeAttachments[t]=std::make_unique<APVTS::SliderAttachment>(owner.params,"volume"+juce::String(t),volumeSliders[t]);
+   panAttachments[t]=std::make_unique<APVTS::SliderAttachment>(owner.params,"pan"+juce::String(t),panSliders[t]);
+  }
+ }
  void updateAdsrAttachments(){
   const auto suffix=juce::String(juce::jlimit(0,3,trackSelect.getSelectedId()-1));
   const char* ids[4]={"attack","decay","sustain","release"};
@@ -168,6 +190,8 @@ struct Editor:juce::AudioProcessorEditor,juce::Timer {
  void refresh(){for(int t=0;t<4;++t)for(int s=0;s<16;++s)grid[t][s].setToggleState(owner.isStepOn(t,s),juce::dontSendNotification);}
  void timerCallback() override {int head=owner.getPlayhead();for(int t=0;t<4;++t)for(int s=0;s<16;++s)grid[t][s].setColour(juce::TextButton::textColourOffId,owner.isPlaying()&&s==head?juce::Colours::white:juce::Colour(0xffb8bad0));}
  StudioProcessor& owner; juce::Label title,sub,labels[4],bpmLabel,masterLabel;
+ juce::Label mixerLabels[4]; juce::Slider volumeSliders[4],panSliders[4]; juce::TextButton muteButtons[4],soloButtons[4];
+ std::array<std::unique_ptr<APVTS::SliderAttachment>,4> volumeAttachments,panAttachments;
  juce::TextButton grid[4][16],play,stop,gen,sampleButton; juce::Label sampleStatus,rootNoteLabel,lowNoteLabel,highNoteLabel,adsrLabels[4]; juce::ComboBox trackSelect; juce::Slider rootNote,lowNote,highNote,bpm,master,adsrSliders[4];
  std::array<std::unique_ptr<APVTS::SliderAttachment>,4> adsrAttachments;
  std::unique_ptr<juce::FileChooser> sampleChooser;
@@ -179,7 +203,7 @@ StudioProcessor::StudioProcessor():AudioProcessor(BusesProperties().withOutput("
  for(auto& row:pattern)for(auto& step:row)step.store(false);
  for(int t=0;t<trackCount;++t){synths[(size_t)t].addSound(new Sound(t+1));for(int i=0;i<6;++i)synths[(size_t)t].addVoice(new Voice(params,t));}
 }
-void StudioProcessor::prepareToPlay(double sr,int){currentSampleRate=sr;for(auto& laneSynth:synths)laneSynth.setCurrentPlaybackSampleRate(sr);for(auto& engine:sampleEngines)engine.prepare(sr);samplesUntilStep=0;}
+void StudioProcessor::prepareToPlay(double sr,int maxBlock){currentSampleRate=sr;for(auto& laneSynth:synths)laneSynth.setCurrentPlaybackSampleRate(sr);for(auto& engine:sampleEngines)engine.prepare(sr);for(auto& lane:laneBuffers)lane.setSize(2,juce::jmax(1,maxBlock),false,false,true);samplesUntilStep=0;}
 void StudioProcessor::releaseResources(){for(auto& laneSynth:synths)laneSynth.allNotesOff(0,false);for(auto& engine:sampleEngines)engine.reset();}
 void StudioProcessor::reset(){for(auto& laneSynth:synths)laneSynth.allNotesOff(0,false);for(auto& engine:sampleEngines)engine.requestReset();samplesUntilStep=0;}
 void StudioProcessor::toggleStep(int t,int s){if(t>=0&&t<4&&s>=0&&s<16)pattern[(size_t)t][(size_t)s].store(!pattern[(size_t)t][(size_t)s].load());}
@@ -198,7 +222,16 @@ void StudioProcessor::processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer&
    for(int t=0;t<4;++t)if(pattern[(size_t)t][(size_t)s].load()){float vel=t==Drums?0.85f:t==Sub808?0.95f:0.72f;midi.addEvent(juce::MidiMessage::noteOn(t+1,notes[t],vel),i);midi.addEvent(juce::MidiMessage::noteOff(t+1,notes[t]),off);}
    playhead.store((s+1)%16);samplesUntilStep+=len;}samplesUntilStep-=1.0;}
  }
- for(int track=0;track<trackCount;++track){if(sampleEngines[(size_t)track].hasSample())sampleEngines[(size_t)track].processBlock(b,midi,track+1);else synths[(size_t)track].renderNextBlock(b,midi,0,b.getNumSamples());}
+ bool anySolo=false;for(int track=0;track<trackCount;++track)anySolo=anySolo||params.getRawParameterValue("solo"+juce::String(track))->load()>0.5f;
+ for(int track=0;track<trackCount;++track){
+  auto& lane=laneBuffers[(size_t)track];if(lane.getNumSamples()<b.getNumSamples())continue;lane.clear();
+  if(sampleEngines[(size_t)track].hasSample())sampleEngines[(size_t)track].processBlock(lane,midi,track+1);else synths[(size_t)track].renderNextBlock(lane,midi,0,b.getNumSamples());
+  const auto suffix=juce::String(track);const bool muted=params.getRawParameterValue("mute"+suffix)->load()>0.5f;const bool solo=params.getRawParameterValue("solo"+suffix)->load()>0.5f;
+  if(muted||(anySolo&&!solo))continue;
+  const float gain=params.getRawParameterValue("volume"+suffix)->load();const float pan=params.getRawParameterValue("pan"+suffix)->load();
+  const float left=gain*std::sqrt(0.5f*(1.0f-pan));const float right=gain*std::sqrt(0.5f*(1.0f+pan));
+  for(int sample=0;sample<b.getNumSamples();++sample){b.addSample(0,sample,lane.getSample(0,sample)*left);if(b.getNumChannels()>1) b.addSample(1,sample,lane.getSample(1,sample)*right);}
+ }
  b.applyGain(*params.getRawParameterValue("gain"));
 }
 juce::AudioProcessorEditor* StudioProcessor::createEditor(){return new Editor(*this);}
