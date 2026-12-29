@@ -1,5 +1,6 @@
 #include "ProjectAssetIO.h"
 
+#include <juce_core/cryptography/juce_SHA256.h>
 #include <algorithm>
 
 namespace kubilay::audio {
@@ -16,7 +17,7 @@ bool isSafeRelativePath(const std::string& path)
 
 juce::String hashFile(const juce::File& file)
 {
-    return juce::MD5(file).toHexString();
+    return juce::SHA256(file).toHexString();
 }
 
 bool copyFileSafely(const juce::File& source, const juce::File& destination,
