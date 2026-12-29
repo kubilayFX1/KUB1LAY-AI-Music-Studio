@@ -506,9 +506,15 @@ private:
             kubilay::audio::AudioFileInfo metadata;
             AudioBuffer<float> decoded;
             std::string error;
-            const bool success = kubilay::audio::decodeAudioFile(file, decoded, metadata, error);
+            const bool decodedSuccessfully =
+                kubilay::audio::decodeAudioFile(file, decoded, metadata, error);
+            kubilay::audio::AudioSignalMetrics metrics;
+            const bool analyzedSuccessfully = decodedSuccessfully &&
+                kubilay::audio::analyzeAudioBuffer(decoded, metrics, error);
+            const bool success = decodedSuccessfully && analyzedSuccessfully;
             MessageManager::callAsync([safe = workspace, source = file, data = std::move(decoded),
-                                      info = std::move(metadata), message = std::move(error), success]() mutable
+                                      info = std::move(metadata), signal = metrics,
+                                      message = std::move(error), success]() mutable
             {
                 if (safe == nullptr) return;
                 if (!success)
@@ -522,13 +528,18 @@ private:
                 const auto duration = String(info.durationSeconds, 2);
                 safe->showStatus("Reference loaded: " + source.getFileName() + " | " +
                     String(info.sampleRate, 0) + " Hz | " + String(info.channelCount) +
-                    " ch | " + duration + " s");
+                    " ch | " + duration + " s | Peak " + String(signal.peakAmplitude, 3) +
+                    " | RMS " + String(signal.rmsAmplitude, 3));
                 AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon,
                     "Reference audio imported",
                     "File: " + source.getFileName() + "\nFormat: " + String(info.format) +
                     "\nSample rate: " + String(info.sampleRate, 0) + " Hz" +
                     "\nChannels: " + String(info.channelCount) +
-                    "\nDuration: " + duration + " seconds\nDecoded into an internal audio buffer.");
+                    "\nDuration: " + duration + " seconds" +
+                    "\nPeak: " + String(signal.peakAmplitude, 3) +
+                    "\nRMS: " + String(signal.rmsAmplitude, 3) +
+                    "\nClipped samples: " + String(signal.clippedSampleRatio * 100.0, 2) + "%" +
+                    "\nDecoded and analyzed in a background worker.");
             });
             return jobHasFinished;
         }

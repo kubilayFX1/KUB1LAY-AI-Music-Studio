@@ -5,6 +5,46 @@
 
 namespace kubilay::audio {
 
+bool analyzeAudioBuffer(const juce::AudioBuffer<float>& audio,
+                        AudioSignalMetrics& metrics,
+                        std::string& error)
+{
+    error.clear();
+    metrics = {};
+    const int channels = audio.getNumChannels();
+    const int samples = audio.getNumSamples();
+    if (channels <= 0 || samples <= 0) {
+        error = "Cannot analyze an empty audio buffer.";
+        return false;
+    }
+
+    long double sum = 0.0L;
+    long double sumSquares = 0.0L;
+    std::uint64_t clippedSamples = 0;
+    const auto totalSamples = static_cast<std::uint64_t>(channels) *
+                              static_cast<std::uint64_t>(samples);
+    for (int channel = 0; channel < channels; ++channel) {
+        const auto* data = audio.getReadPointer(channel);
+        for (int i = 0; i < samples; ++i) {
+            const float value = data[i];
+            if (!std::isfinite(value)) {
+                error = "Audio analysis encountered a non-finite sample.";
+                metrics = {};
+                return false;
+            }
+            const auto magnitude = std::abs(value);
+            metrics.peakAmplitude = std::max(metrics.peakAmplitude, magnitude);
+            sum += static_cast<long double>(value);
+            sumSquares += static_cast<long double>(value) * value;
+            if (magnitude >= 0.999f) ++clippedSamples;
+        }
+    }
+    metrics.dcOffset = static_cast<double>(sum / totalSamples);
+    metrics.rmsAmplitude = std::sqrt(static_cast<double>(sumSquares / totalSamples));
+    metrics.clippedSampleRatio = static_cast<double>(clippedSamples) /
+                                 static_cast<double>(totalSamples);
+    return true;
+}
 bool decodeAudioFile(const juce::File& file,
                      juce::AudioBuffer<float>& destination,
                      AudioFileInfo& info,

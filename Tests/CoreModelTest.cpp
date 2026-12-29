@@ -230,6 +230,25 @@ int main() {
           "audio importer reports source metadata accurately");
     check(importedReference.getNumChannels() == 1 && importedReference.getNumSamples() == 800,
           "audio importer retains decoded sample data");
+    // Deterministic signal diagnostics: peak, RMS, DC offset and clipping ratio.
+    juce::AudioBuffer<float> diagnosticSignal(1, 4);
+    diagnosticSignal.setSample(0, 0, 1.0f);
+    diagnosticSignal.setSample(0, 1, -1.0f);
+    diagnosticSignal.setSample(0, 2, 0.5f);
+    diagnosticSignal.setSample(0, 3, -0.5f);
+    kubilay::audio::AudioSignalMetrics signalMetrics;
+    std::string signalAnalysisError;
+    check(kubilay::audio::analyzeAudioBuffer(diagnosticSignal, signalMetrics, signalAnalysisError),
+          "signal analyzer accepts a finite non-empty buffer");
+    check(std::abs(signalMetrics.peakAmplitude - 1.0f) < 0.0001f &&
+          std::abs(signalMetrics.rmsAmplitude - std::sqrt(0.625)) < 0.0001 &&
+          std::abs(signalMetrics.dcOffset) < 0.0001 &&
+          std::abs(signalMetrics.clippedSampleRatio - 0.5) < 0.0001,
+          "signal analyzer calculates peak, RMS, DC offset and clipping ratio");
+    juce::AudioBuffer<float> emptyDiagnosticSignal;
+    check(!kubilay::audio::analyzeAudioBuffer(emptyDiagnosticSignal, signalMetrics, signalAnalysisError),
+          "signal analyzer rejects an empty buffer");
+
 
     // Project asset persistence: copy imported audio into Assets and retain a
     // stable project-relative reference that survives JSON serialization.
