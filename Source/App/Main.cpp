@@ -2,6 +2,7 @@
 #include "../Core/ProjectModel.h"
 #include "../Core/ProjectJson.h"
 #include "../IO/MidiFileIO.h"
+#include "../IO/WavFileIO.h"
 
 using namespace juce;
 namespace core = kubilay::core;
@@ -25,6 +26,7 @@ public:
         addAndMakeVisible(openButton);
         addAndMakeVisible(importMidiButton);
         addAndMakeVisible(exportMidiButton);
+        addAndMakeVisible(exportWavButton);
         addAndMakeVisible(statusLabel);
         addAndMakeVisible(trackSelector);
         addAndMakeVisible(tempoSlider);
@@ -38,6 +40,7 @@ public:
         openButton.setButtonText("OPEN");
         importMidiButton.setButtonText("IMPORT MIDI");
         exportMidiButton.setButtonText("EXPORT MIDI");
+        exportWavButton.setButtonText("EXPORT WAV");
         statusLabel.setText("Ready", dontSendNotification);
         statusLabel.setColour(Label::textColourId, Colour(0xff858ba8));
         statusLabel.setFont(FontOptions(11.0f));
@@ -59,6 +62,7 @@ public:
         openButton.onClick = [this] { chooseOpenProject(); };
         importMidiButton.onClick = [this] { chooseImportMidi(); };
         exportMidiButton.onClick = [this] { chooseExportMidi(); };
+        exportWavButton.onClick = [this] { chooseExportWav(); };
 
         tempoSlider.setRange(50.0, 200.0, 1.0);
         tempoSlider.setValue(project.tempoBpm);
@@ -200,8 +204,9 @@ public:
         openButton.setBounds(108, 116, 72, 28);
         importMidiButton.setBounds(186, 116, 104, 28);
         exportMidiButton.setBounds(296, 116, 104, 28);
-        trackSelector.setBounds(412, 116, 178, 28);
-        statusLabel.setBounds(600, 116, getWidth() - 630, 28);
+        exportWavButton.setBounds(406, 116, 96, 28);
+        trackSelector.setBounds(510, 116, 178, 28);
+        statusLabel.setBounds(696, 116, getWidth() - 726, 28);
         trackSelector.setVisible(pianoMode);
         tempoLabel.setBounds(getWidth() - 430, 29, 42, 24);
         tempoSlider.setBounds(getWidth() - 390, 24, 190, 30);
@@ -427,6 +432,26 @@ private:
             });
     }
 
+    void chooseExportWav()
+    {
+        chooser = std::make_unique<FileChooser>("Export WAV audio",
+            File::getSpecialLocation(File::userDocumentsDirectory).getChildFile("KUB1LAY-Mix.wav"), "*.wav");
+        chooser->launchAsync(FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles,
+            [this](const FileChooser& fc)
+            {
+                auto file = fc.getResult();
+                if (file == File{}) return;
+                if (!file.hasFileExtension("wav")) file = file.withFileExtension(".wav");
+                MemoryBlock bytes;
+                std::string error;
+                if (!kubilay::audio::exportWavFile(project, 44100.0, bytes, error))
+                { reportError("WAV export failed: " + String(error)); return; }
+                if (!file.replaceWithData(bytes.getData(), bytes.getSize()))
+                    reportError("WAV file could not be written.");
+                else showStatus("Exported 24-bit WAV: " + file.getFileName());
+            });
+    }
+
     void refreshTrackSelector()
     {
         const int previous = selectedTrackIndex;
@@ -504,7 +529,7 @@ private:
     core::Note originalNote;
     ComboBox trackSelector;
     TextButton arrangementButton, pianoRollButton, addTrackButton, addNoteButton;
-    TextButton saveButton, openButton, importMidiButton, exportMidiButton;
+    TextButton saveButton, openButton, importMidiButton, exportMidiButton, exportWavButton;
     Slider tempoSlider;
     Label tempoLabel, statusLabel;
     std::unique_ptr<FileChooser> chooser;
