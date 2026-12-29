@@ -199,7 +199,16 @@ StudioProcessor::StudioProcessor():AudioProcessor(BusesProperties().withOutput("
  masterGainParam=params.getRawParameterValue("gain");
  for(int t=0;t<trackCount;++t){const auto suffix=juce::String(t);trackVolumeParams[(size_t)t]=params.getRawParameterValue("volume"+suffix);trackPanParams[(size_t)t]=params.getRawParameterValue("pan"+suffix);trackMuteParams[(size_t)t]=params.getRawParameterValue("mute"+suffix);trackSoloParams[(size_t)t]=params.getRawParameterValue("solo"+suffix);synths[(size_t)t].addSound(new Sound(t+1));for(int i=0;i<6;++i)synths[(size_t)t].addVoice(new Voice(params,t));}
 }
-void StudioProcessor::prepareToPlay(double sr,int maxBlock){currentSampleRate=sr;for(auto& laneSynth:synths)laneSynth.setCurrentPlaybackSampleRate(sr);for(auto& engine:sampleEngines)engine.prepare(sr);for(auto& lane:laneBuffers)lane.setSize(2,juce::jmax(1,maxBlock),false,false,true);samplesUntilStep=0;}
+void StudioProcessor::prepareToPlay(double sr,int maxBlock){
+ currentSampleRate=sr;
+ for(auto& laneSynth:synths)laneSynth.setCurrentPlaybackSampleRate(sr);
+ for(auto& engine:sampleEngines)engine.prepare(sr);
+ // Preallocate scratch space for unusually large host blocks; never resize in processBlock.
+ constexpr int scratchCapacity=65536;
+ const int preparedCapacity=juce::jmax(juce::jmax(1,maxBlock),scratchCapacity);
+ for(auto& lane:laneBuffers)lane.setSize(2,preparedCapacity,false,false,true);
+ samplesUntilStep=0;
+}
 void StudioProcessor::releaseResources(){for(auto& laneSynth:synths)laneSynth.allNotesOff(0,false);for(auto& engine:sampleEngines)engine.reset();}
 void StudioProcessor::reset(){for(auto& laneSynth:synths)laneSynth.allNotesOff(0,false);for(auto& engine:sampleEngines)engine.requestReset();samplesUntilStep=0;}
 void StudioProcessor::toggleStep(int t,int s){if(t>=0&&t<4&&s>=0&&s<16)pattern[(size_t)t][(size_t)s].store(!pattern[(size_t)t][(size_t)s].load());}
@@ -222,7 +231,7 @@ void StudioProcessor::processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer&
  for(int track=0;track<trackCount;++track){
   auto& lane=laneBuffers[(size_t)track];if(lane.getNumSamples()<b.getNumSamples())continue;lane.clear();
   if(sampleEngines[(size_t)track].hasSample())sampleEngines[(size_t)track].processBlock(lane,midi,track+1);else synths[(size_t)track].renderNextBlock(lane,midi,0,b.getNumSamples());
-  const auto suffix=juce::String(track);const bool muted=trackMuteParams[(size_t)track]->load()>0.5f;const bool solo=trackSoloParams[(size_t)track]->load()>0.5f;
+  const bool muted=trackMuteParams[(size_t)track]->load()>0.5f;const bool solo=trackSoloParams[(size_t)track]->load()>0.5f;
   if(muted||(anySolo&&!solo))continue;
   const float gain=trackVolumeParams[(size_t)track]->load();const float pan=trackPanParams[(size_t)track]->load();
   const float left=gain*std::sqrt(0.5f*(1.0f-pan));const float right=gain*std::sqrt(0.5f*(1.0f+pan));
