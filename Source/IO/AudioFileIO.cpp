@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <limits>
 
 namespace kubilay::audio {
 
