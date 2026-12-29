@@ -17,7 +17,7 @@ juce_add_plugin(Studio
   IS_SYNTH TRUE
   NEEDS_MIDI_INPUT TRUE
   VST3_CATEGORIES Instrument Synth)
-target_sources(Studio PRIVATE Source/Plugin.cpp Source/Core/ProjectModel.cpp Source/Core/ProjectJson.cpp Source/IO/MidiFileIO.cpp)
+target_sources(Studio PRIVATE Source/Plugin.cpp Source/Audio/RealtimeSampleEngine.cpp Source/Core/ProjectModel.cpp Source/Core/ProjectJson.cpp Source/IO/MidiFileIO.cpp)
 target_compile_definitions(Studio PUBLIC ${DEFS})
 target_link_libraries(Studio PRIVATE juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
 
@@ -32,7 +32,7 @@ target_link_libraries(StudioDesktop PRIVATE juce::juce_gui_extra juce::juce_audi
 
 # Regression tests.
 juce_add_console_app(EngineTest)
-target_sources(EngineTest PRIVATE Tests/EngineTest.cpp Source/Plugin.cpp)
+target_sources(EngineTest PRIVATE Tests/EngineTest.cpp Source/Plugin.cpp Source/Audio/RealtimeSampleEngine.cpp)
 target_compile_definitions(EngineTest PRIVATE ${DEFS} JucePlugin_Name="Test")
 target_link_libraries(EngineTest PRIVATE juce::juce_audio_utils)
 
