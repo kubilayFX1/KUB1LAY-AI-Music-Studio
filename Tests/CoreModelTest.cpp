@@ -338,9 +338,10 @@ int main() {
     const auto mp3File = mp3TestFolder.getChildFile("reference-test.mp3");
     const juce::String mp3FixtureBase64 =
         "//tQxAAACixDLlWUgAGBFWYjOtAAB6rDjjOF02TxocEIHFgfXh8YHEYEHonlsy5aD6g7E2vw+GBQFAQDAoJEDE5o0aNsH3iAEAQxOD/BB050+c5fznL+7p93Lg+D4Ph8EAxKAMH9IAEIAAEEABhqOhh7cQgAQxTkZGgxtMo1uIUAgcb7B0p2czA4omYlhMYRhIt7r9bBHQHT4DlEmC1fhah2jCiW/47hhhLiRHr/5ImReLxiXf/y6ZF4vIl0u/xEFQVER7/gqgBSsYA4AdmAPP/7UsQEggpgIRC98QABS4Shoc/sSAHZgTgFyYAgBPGAjgcBltKwGZHsKjmFcA3JgpAHOYEmBeGBUgUhgXIEUYBiAVQNRw6CztWZp1+qijh78q3/rXb9NWjq/enG///vAgijAIFMYDQzWeTa0KMIFDUTNgmcszTENTMIOBKD78E3uJNueDbdkz85LoO/GKewCdHCjOtysWo35Kjvw/d9BFx5Vjb0WfuXnNCAG/ormHu60dEwEkBSMBQAcTAcwLgwMgFvMHdEgDMuIzgzGMRmMG0B//tSxA+DyzRXCg/sRsGNCuEBz9RIOzZUoyQxNzXjlsk2A1DBZpsus9VNvpCr6cijaJnztYA3zHeINXvTkFfeitiWs5KPbfrXVsfv6N3NbUGDgQZLJJphPHJ6qYVsIWGj5wHxowghgYWGC/gdCgAGpF4BpNVgaQlQGVioAUDxQBFy4X02f7c59P1ntIux+YZXXsLkmPHNsb3yi1xlLtl77nNvyxuwgmMYm8j2ZQhRkUumB1wAyKq0ZMXmWohoDubz6GCWBipkH7CqZAIGBmCIgaT/+1LEDwIJzCMQzf9CQV0K4ZX9iNhsl5lSRxmZ3/BuyyBsDWey26X36PIXxfKPUjTOuR6e6j9/+zsvk2jJgvakPlW/ToLCAwDACZgGwBYYDmA3mBwAehhDoYiZwwvrmbhhiphEgIsfrem7xZsz8bHymcnpdh/5RT2CPqyfIq/rjaL709T+9GUd9d8kk0jbjb1e0Vo+f662IOq33/zdAAAxEGWMBnANzAGwBcwDIDgMFaBmjCahI4xuZSaMjnAPDAMgEcwBYAsMAOAAAcANCICJMP/7UsQaAAr8IRM18QACNMIlZz0wAAsADwcALsTkYYY13Hep3e/9n37Ff/KSHo6bldWr/omq0a+j3gAVhhhhAAgAAEgFBgropAAA4wmS5BYCkwswPDIIByYWZnALSL5nWAYDQFJECNbGgHs0V414Dcw4H8ApYDFx2f4lMVEZIPU/8NgJIToQRH/9x7NSDkTb//J81NicGgbEE///NMrok+V2N////RSNCo5cNM+j////+bldjdboFRzQ0z7f////////5uV2N2GDFcqu/4HxEhXi//tSxAWAC7zZTBmVgAAAADSDgAAEhr/VGui3U/w+CmlflQIw+ozH4/l47CWq2v/JJUsWl/UR/+TEE1DY7Ec//+fPmhuilUz/x//nVzjE4c0/Zt8CBcQhsED//lAZNgmLCUCAn//wSDZMQU1FMy4xMDCqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo=";
-    juce::MemoryBlock mp3Bytes;
-    check(mp3Bytes.fromBase64Encoding(mp3FixtureBase64), "generated MP3 fixture decodes from its test payload");
-    check(mp3File.replaceWithData(mp3Bytes.getData(), mp3Bytes.getSize()),
+    juce::MemoryOutputStream mp3Bytes;
+    check(juce::Base64::convertFromBase64(mp3Bytes, mp3FixtureBase64),
+          "generated MP3 fixture decodes from its test payload");
+    check(mp3File.replaceWithData(mp3Bytes.getData(), mp3Bytes.getDataSize()),
           "generated MP3 fixture is written to disk");
     juce::AudioBuffer<float> importedMp3;
     kubilay::audio::AudioFileInfo mp3Info;
