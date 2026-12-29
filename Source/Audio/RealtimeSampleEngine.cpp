@@ -33,9 +33,16 @@ bool RealtimeSampleEngine::loadSample(const juce::File& file, int rootNote, std:
         return false;
     }
 
-    auto decoded = std::make_unique<SampleData>();
     const int channels = static_cast<int>(juce::jmin(2u, reader->numChannels));
     const int frames = static_cast<int>(reader->lengthInSamples);
+    const auto decodedBytes = static_cast<std::uint64_t>(frames) *
+                              static_cast<std::uint64_t>(channels) * sizeof(float);
+    if (decodedBytes > maximumSampleBytes || retainedBytes > maximumRetainedBytes - decodedBytes) {
+        error = "Sample memory limit reached. Clear the plugin instance and load smaller samples.";
+        return false;
+    }
+
+    auto decoded = std::make_unique<SampleData>();
     decoded->audio.setSize(channels, frames, false, true, false);
     if (!reader->read(&decoded->audio, 0, frames, 0, true, channels > 1)) {
         error = "Sample audio data could not be decoded.";
@@ -46,13 +53,16 @@ bool RealtimeSampleEngine::loadSample(const juce::File& file, int rootNote, std:
 
     const auto* published = decoded.get();
     retainedSamples.push_back(std::move(decoded));
+    retainedBytes += decodedBytes;
     activeSample.store(published, std::memory_order_release);
+    requestReset();
     return true;
 }
 
 void RealtimeSampleEngine::clearSample() noexcept
 {
     activeSample.store(nullptr, std::memory_order_release);
+    requestReset();
 }
 
 void RealtimeSampleEngine::prepare(double sampleRate) noexcept
