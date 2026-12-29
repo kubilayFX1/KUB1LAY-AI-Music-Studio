@@ -183,7 +183,7 @@ struct Editor:juce::AudioProcessorEditor,juce::Timer {
    adsrAttachments[(size_t)i]=std::make_unique<APVTS::SliderAttachment>(owner.params,juce::String(ids[i])+suffix,adsrSliders[i]);
  }
  void refresh(){for(int t=0;t<4;++t)for(int s=0;s<16;++s)grid[t][s].setToggleState(owner.isStepOn(t,s),juce::dontSendNotification);}
- void timerCallback() override {int head=owner.getPlayhead();for(int t=0;t<4;++t){const bool muted=owner.trackMuteParams[(size_t)t]->load()>0.5f;const bool solo=owner.trackSoloParams[(size_t)t]->load()>0.5f;muteButtons[t].setToggleState(muted,juce::dontSendNotification);soloButtons[t].setToggleState(solo,juce::dontSendNotification);for(int s=0;s<16;++s)grid[t][s].setColour(juce::TextButton::textColourOffId,owner.isPlaying()&&s==head?juce::Colours::white:juce::Colour(0xffb8bad0));}}
+ void timerCallback() override {int head=owner.getPlayhead();for(int t=0;t<4;++t){const bool muted=owner.isTrackMuted(t);const bool solo=owner.isTrackSolo(t);muteButtons[t].setToggleState(muted,juce::dontSendNotification);soloButtons[t].setToggleState(solo,juce::dontSendNotification);for(int s=0;s<16;++s)grid[t][s].setColour(juce::TextButton::textColourOffId,owner.isPlaying()&&s==head?juce::Colours::white:juce::Colour(0xffb8bad0));}}
  StudioProcessor& owner; juce::Label title,sub,labels[4],bpmLabel,masterLabel;
  juce::Label mixerLabels[4]; juce::Slider volumeSliders[4],panSliders[4]; juce::TextButton muteButtons[4],soloButtons[4];
  std::array<std::unique_ptr<APVTS::SliderAttachment>,4> volumeAttachments,panAttachments;
