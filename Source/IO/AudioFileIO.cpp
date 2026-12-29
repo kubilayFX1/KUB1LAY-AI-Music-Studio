@@ -47,6 +47,50 @@ bool analyzeAudioBuffer(const juce::AudioBuffer<float>& audio,
                                  static_cast<double>(totalSamples);
     return true;
 }
+bool buildAudioWaveform(const juce::AudioBuffer<float>& audio,
+                        int maximumPoints,
+                        std::vector<AudioWaveformPoint>& waveform,
+                        std::string& error)
+{
+    error.clear();
+    waveform.clear();
+    const int channels = audio.getNumChannels();
+    const int samples = audio.getNumSamples();
+    if (channels <= 0 || samples <= 0) {
+        error = "Cannot build a waveform from an empty audio buffer.";
+        return false;
+    }
+    if (maximumPoints <= 0) {
+        error = "Waveform point limit must be greater than zero.";
+        return false;
+    }
+
+    const int pointCount = std::min(maximumPoints, samples);
+    waveform.reserve(static_cast<std::size_t>(pointCount));
+    for (int point = 0; point < pointCount; ++point) {
+        const auto start = static_cast<int>((static_cast<std::int64_t>(point) * samples) / pointCount);
+        const auto end = static_cast<int>((static_cast<std::int64_t>(point + 1) * samples) / pointCount);
+        AudioWaveformPoint envelope;
+        envelope.minimum = std::numeric_limits<float>::max();
+        envelope.maximum = std::numeric_limits<float>::lowest();
+        for (int channel = 0; channel < channels; ++channel) {
+            const auto* data = audio.getReadPointer(channel);
+            for (int sample = start; sample < end; ++sample) {
+                const float value = data[sample];
+                if (!std::isfinite(value)) {
+                    error = "Waveform generation encountered a non-finite sample.";
+                    waveform.clear();
+                    return false;
+                }
+                envelope.minimum = std::min(envelope.minimum, value);
+                envelope.maximum = std::max(envelope.maximum, value);
+            }
+        }
+        waveform.push_back(envelope);
+    }
+    return true;
+}
+
 bool decodeAudioFile(const juce::File& file,
                      juce::AudioBuffer<float>& destination,
                      AudioFileInfo& info,

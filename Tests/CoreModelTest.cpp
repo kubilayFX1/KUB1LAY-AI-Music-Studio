@@ -245,6 +245,38 @@ int main() {
           std::abs(signalMetrics.dcOffset) < 0.0001 &&
           std::abs(signalMetrics.clippedSampleRatio - 0.5) < 0.0001,
           "signal analyzer calculates peak, RMS, DC offset and clipping ratio");
+    // Waveform envelope: each point preserves the minimum and maximum sample
+    // across its time bucket and all channels.
+    juce::AudioBuffer<float> waveformSignal(1, 8);
+    const float waveformSamples[] = {-0.5f, 0.25f, -0.1f, 0.8f, 0.4f, -0.9f, 0.2f, 0.6f};
+    for (int i = 0; i < 8; ++i) waveformSignal.setSample(0, i, waveformSamples[i]);
+    std::vector<kubilay::audio::AudioWaveformPoint> waveform;
+    check(kubilay::audio::buildAudioWaveform(waveformSignal, 4, waveform, signalAnalysisError),
+          "waveform builder accepts a finite signal");
+    check(waveform.size() == 4, "waveform builder respects the requested point count");
+    if (waveform.size() == 4) {
+        check(std::abs(waveform[0].minimum + 0.5f) < 0.0001f &&
+              std::abs(waveform[0].maximum - 0.25f) < 0.0001f &&
+              std::abs(waveform[1].minimum + 0.1f) < 0.0001f &&
+              std::abs(waveform[1].maximum - 0.8f) < 0.0001f,
+              "waveform points preserve bucket extrema");
+        check(std::abs(waveform[2].minimum + 0.9f) < 0.0001f &&
+              std::abs(waveform[2].maximum - 0.4f) < 0.0001f,
+              "waveform envelope captures transients between peaks");
+    }
+    check(kubilay::audio::buildAudioWaveform(waveformSignal, 32, waveform, signalAnalysisError) &&
+          waveform.size() == 8,
+          "waveform builder caps output to available samples");
+    check(!kubilay::audio::buildAudioWaveform(waveformSignal, 0, waveform, signalAnalysisError) &&
+          waveform.empty(),
+          "waveform builder rejects a zero point limit");
+    juce::AudioBuffer<float> nonFiniteWaveform(1, 2);
+    nonFiniteWaveform.setSample(0, 0, 0.0f);
+    nonFiniteWaveform.setSample(0, 1, std::numeric_limits<float>::quiet_NaN());
+    check(!kubilay::audio::buildAudioWaveform(nonFiniteWaveform, 2, waveform, signalAnalysisError) &&
+          waveform.empty(),
+          "waveform builder rejects non-finite samples atomically");
+
     juce::AudioBuffer<float> emptyDiagnosticSignal;
     check(!kubilay::audio::analyzeAudioBuffer(emptyDiagnosticSignal, signalMetrics, signalAnalysisError),
           "signal analyzer rejects an empty buffer");
