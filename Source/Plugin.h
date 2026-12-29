@@ -34,10 +34,12 @@ public:
     void generatePattern();
     bool loadInstrumentSample(int track, const juce::File& file, int rootNote, std::string& error) {
         if (track < 0 || track >= trackCount) { error = "Invalid instrument track."; return false; }
-        return sampleEngines[static_cast<size_t>(track)].loadSample(file, rootNote, error);
+        const bool loaded = sampleEngines[static_cast<size_t>(track)].loadSample(file, rootNote, error);
+        if (loaded) { samplePaths[static_cast<size_t>(track)] = file.getFullPathName(); sampleRoots[static_cast<size_t>(track)] = rootNote; }
+        return loaded;
     }
     void clearInstrumentSample(int track) noexcept {
-        if (track >= 0 && track < trackCount) sampleEngines[static_cast<size_t>(track)].clearSample();
+        if (track >= 0 && track < trackCount) { sampleEngines[static_cast<size_t>(track)].clearSample(); samplePaths[static_cast<size_t>(track)].clear(); }
     }
     bool hasInstrumentSample(int track) const noexcept {
         return track >= 0 && track < trackCount && sampleEngines[static_cast<size_t>(track)].hasSample();
@@ -55,6 +57,8 @@ public:
 private:
     juce::Synthesiser synth;
     std::array<kubilay::audio::RealtimeSampleEngine, trackCount> sampleEngines;
+    std::array<juce::String, trackCount> samplePaths{};
+    std::array<int, trackCount> sampleRoots{{60,60,60,60}};
     std::array<std::array<std::atomic<bool>,stepCount>,trackCount> pattern;
     std::atomic<float> bpm{100.0f};
     std::atomic<bool> playing{false};
