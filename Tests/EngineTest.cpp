@@ -51,6 +51,21 @@ int main()
           hostMidi.getNumEvents() == 0,
           "sequencer renders from preallocated MIDI storage without modifying host MIDI");
 
+    // Host MIDI must still be copied into the preallocated scratch buffer while
+    // the internal sequencer adds its own events to the same render stream.
+    StudioProcessor combinedMidiProcessor;
+    combinedMidiProcessor.prepareToPlay(44100.0, 512);
+    combinedMidiProcessor.generatePattern();
+    combinedMidiProcessor.setPlaying(true);
+    juce::AudioBuffer<float> combinedMidiAudio(2, 512);
+    juce::MidiBuffer combinedHostMidi;
+    combinedHostMidi.addEvent(juce::MidiMessage::noteOn(1, 72, 0.9f), 0);
+    combinedMidiProcessor.processBlock(combinedMidiAudio, combinedHostMidi);
+    check(combinedMidiAudio.getMagnitude(0, 0, 512) > 0.001f &&
+          combinedMidiAudio.getMagnitude(1, 0, 512) > 0.001f &&
+          combinedHostMidi.getNumEvents() == 1,
+          "host MIDI and sequencer events render together without mutating host input");
+
     // Real-time sampler: decode on the control thread, then render MIDI in fixed-size blocks.
     const auto fixtureFolder = juce::File::getSpecialLocation(juce::File::tempDirectory)
                                    .getChildFile("kub1lay_realtime_sampler_test");
