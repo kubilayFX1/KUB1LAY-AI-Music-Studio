@@ -1,8 +1,10 @@
 #include "AudioEngine.h"
+#include "SamplePlayer.h"
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
+#include <memory>
+#include <unordered_map>
 
 namespace kubilay::audio {
 namespace {
@@ -43,9 +45,17 @@ float instrumentSample(core::TrackType type, int note, double time, double durat
     const double saw = 2.0 * phase - 1.0;
     return (float)((fundamental * 0.72 + saw * 0.18 + std::sin(phase * 4.0 * pi) * 0.10) * fade);
 }
+
+const core::Asset* findAsset(const core::Project& project, const std::string& id)
+{
+    const auto found = std::find_if(project.assets.begin(), project.assets.end(),
+        [&id](const core::Asset& asset) { return asset.id == id; });
+    return found == project.assets.end() ? nullptr : &*found;
+}
 }
 
 bool renderProject(const core::Project& project, double sampleRate,
+                   const juce::File& assetDirectory,
                    juce::AudioBuffer<float>& destination, std::string& error)
 {
     error.clear();
@@ -79,6 +89,9 @@ bool renderProject(const core::Project& project, double sampleRate,
     destination.setSize(2, (int)frames, false, true, false);
     destination.clear();
 
+    // Decode each referenced file once per render. The cache is local to this offline
+    // operation, so no disk I/O or allocation is introduced into a live audio callback.
+    std::unordered_map<std::string, std::unique_ptr<SamplePlayer>> sampleCache;
     const bool hasSolo = std::any_of(project.tracks.begin(), project.tracks.end(),
                                      [](const core::Track& t) { return t.solo && !t.muted; });
     for (const auto& track : project.tracks) {
@@ -92,6 +105,26 @@ bool renderProject(const core::Project& project, double sampleRate,
         const float rightGain = gain * std::sqrt(0.5f * (1.0f + pan));
 
         for (const auto& clip : track.clips) {
+            SamplePlayer* clipSample = nullptr;
+            if (!clip.sourceAssetId.empty()) {
+                auto cached = sampleCache.find(clip.sourceAssetId);
+                if (cached == sampleCache.end()) {
+                    const auto* asset = findAsset(project, clip.sourceAssetId);
+                    if (asset == nullptr) {
+                        error = "Clip references an unknown sample asset: " + clip.sourceAssetId;
+                        return false;
+                    }
+                    const auto file = assetDirectory.getChildFile(juce::String(asset->relativePath));
+                    auto player = std::make_unique<SamplePlayer>();
+                    if (!player->load(file, error)) {
+                        error = "Could not load sample asset '" + asset->relativePath + "': " + error;
+                        return false;
+                    }
+                    cached = sampleCache.emplace(clip.sourceAssetId, std::move(player)).first;
+                }
+                clipSample = cached->second.get();
+            }
+
             for (const auto& note : clip.notes) {
                 const long double startTick = (long double)clip.startTick + note.startTick;
                 const long double startSeconds = startTick * 60.0L /
@@ -104,8 +137,25 @@ bool renderProject(const core::Project& project, double sampleRate,
                 if (start < 0 || count <= 0)
                     continue;
 
-                const double frequency = juce::MidiMessage::getMidiNoteInHertz(note.noteNumber);
                 const float velocity = (float)note.velocity / 127.0f;
+                if (clipSample != nullptr) {
+                    juce::AudioBuffer<float> sampleAudio;
+                    if (!clipSample->renderNote((int)note.noteNumber, 60, sampleRate,
+                                                velocity * 0.72f, sampleAudio, error)) {
+                        error = "Sample note rendering failed: " + error;
+                        return false;
+                    }
+                    // This first integration treats MIDI note length as a gate. Longer
+                    // one-shot samples are cut at note-off; shorter samples naturally end.
+                    const int mixCount = juce::jmin(count, sampleAudio.getNumSamples());
+                    for (int i = 0; i < mixCount; ++i) {
+                        destination.addSample(0, start + i, sampleAudio.getSample(0, i) * leftGain);
+                        destination.addSample(1, start + i, sampleAudio.getSample(1, i) * rightGain);
+                    }
+                    continue;
+                }
+
+                const double frequency = juce::MidiMessage::getMidiNoteInHertz(note.noteNumber);
                 const double duration = (double)count / sampleRate;
                 double phase = 0.0;
                 for (int i = 0; i < count; ++i) {
@@ -125,6 +175,13 @@ bool renderProject(const core::Project& project, double sampleRate,
         }
     }
     return true;
+}
+
+bool renderProject(const core::Project& project, double sampleRate,
+                   juce::AudioBuffer<float>& destination, std::string& error)
+{
+    return renderProject(project, sampleRate, juce::File::getCurrentWorkingDirectory(),
+                         destination, error);
 }
 
 } // namespace kubilay::audio
