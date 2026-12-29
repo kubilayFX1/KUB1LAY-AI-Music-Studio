@@ -19,8 +19,6 @@ float envelope(double t, double duration, double attack, double release)
 float instrumentSample(core::TrackType type, int note, double time, double duration,
                        double frequency, double sampleRate, double& phase)
 {
-    const double sr = 1.0; // phase is advanced by the caller using the actual sample rate.
-    juce::ignoreUnused(sr);
     const double fade = envelope(time, duration, 0.008, type == core::TrackType::Drums ? 0.12 : 0.18);
     if (type == core::TrackType::Drums) {
         if (note == 36 || note == 35) {
@@ -38,8 +36,6 @@ float instrumentSample(core::TrackType type, int note, double time, double durat
         return (float)(noise * std::exp(-time * 65.0) * 0.22);
     }
 
-    const double step = frequency * 0.000001; // replaced by sample-rate-aware phase increment below
-    juce::ignoreUnused(step);
     const double fundamental = std::sin(phase * 2.0 * pi);
     if (type == core::TrackType::Bass)
         return (float)((fundamental * 0.78 + std::sin(phase * 4.0 * pi) * 0.12) * fade);
@@ -85,7 +81,8 @@ bool renderProject(const core::Project& project, double sampleRate,
     const bool hasSolo = std::any_of(project.tracks.begin(), project.tracks.end(),
                                      [](const core::Track& t) { return t.solo && !t.muted; });
     for (const auto& track : project.tracks) {
-        if (track.muted || track.type == core::TrackType::Audio || track.type == core::TrackType::Bus ||\n            (hasSolo && !track.solo))
+        if (track.muted || track.type == core::TrackType::Audio || track.type == core::TrackType::Bus ||
+            (hasSolo && !track.solo))
             continue;
 
         const float gain = juce::Decibels::decibelsToGain(track.gainDb);
@@ -115,9 +112,11 @@ bool renderProject(const core::Project& project, double sampleRate,
                     const float sample = instrumentSample(track.type, note.noteNumber, t,
                                                           duration, frequency, sampleRate, phase) *
                                          velocity * 0.72f;
-                    phase += frequency / sampleRate;
-                    if (phase >= 1.0)
-                        phase -= std::floor(phase);
+                    if (track.type != core::TrackType::Drums) {
+                        phase += frequency / sampleRate;
+                        if (phase >= 1.0)
+                            phase -= std::floor(phase);
+                    }
                     destination.addSample(0, start + i, sample * leftGain);
                     destination.addSample(1, start + i, sample * rightGain);
                 }
