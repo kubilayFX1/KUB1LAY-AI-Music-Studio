@@ -1,3 +1,4 @@
+#include "../Source/IO/AudioFileIO.h"
 #include "../Source/Core/ProjectModel.h"
 #include "../Source/Core/ProjectJson.h"
 #include "../Source/IO/MidiFileIO.h"
