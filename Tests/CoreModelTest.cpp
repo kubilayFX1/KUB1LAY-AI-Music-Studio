@@ -2,6 +2,7 @@
 #include "../Source/Core/ProjectJson.h"
 #include "../Source/IO/MidiFileIO.h"
 #include "../Source/Audio/AudioEngine.h"
+#include "../Source/Audio/SampleLibrary.h"
 #include "../Source/IO/WavFileIO.h"
 
 #include <algorithm>
@@ -188,6 +189,47 @@ int main() {
               std::memcmp(wavHeader + 8, "WAVE", 4) == 0,
               "WAV export writes a RIFF/WAVE header");
     }
+
+
+    // Sample library scan: inspect real audio files and report usable metadata.
+    juce::TemporaryDirectory sampleDirectory("kub1lay_sample_scan_test");
+    check(sampleDirectory.createDirectory(), "temporary sample library folder is created");
+    const auto sampleFile = sampleDirectory.getFile().getChildFile("test-kick.wav");
+    {
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::FileOutputStream> stream(sampleFile.createOutputStream());
+        check(stream != nullptr, "sample fixture output stream is created");
+        if (stream) {
+            std::unique_ptr<juce::AudioFormatWriter> writer(
+                wav.createWriterFor(stream.release(), 8000.0, 1u, 16,
+                                   juce::StringPairArray(), 0));
+            check(writer != nullptr, "sample fixture WAV writer is created");
+            if (writer) {
+                juce::AudioBuffer<float> fixture(1, 800);
+                fixture.clear();
+                for (int i = 0; i < fixture.getNumSamples(); ++i)
+                    fixture.setSample(0, i, 0.2f * std::sin(2.0 * 3.141592653589793 * 110.0 * i / 8000.0));
+                check(writer->writeFromAudioSampleBuffer(fixture, 0, fixture.getNumSamples()),
+                      "sample fixture WAV data is written");
+            }
+        }
+    }
+    const auto sampleScan = kubilay::audio::scanSampleLibrary(sampleDirectory.getFile());
+    check(sampleScan.error.empty(), "valid sample folder scans without error");
+    check(sampleScan.samples.size() == 1, "sample scanner finds WAV audio");
+    if (!sampleScan.samples.empty()) {
+        check(sampleScan.samples[0].name == "test-kick" &&
+              sampleScan.samples[0].channelCount == 1 &&
+              sampleScan.samples[0].sampleRate == 8000.0,
+              "sample scanner reads name, channel count and sample rate");
+        check(sampleScan.samples[0].durationSeconds > 0.09 &&
+              sampleScan.samples[0].durationSeconds < 0.11,
+              "sample scanner calculates audio duration");
+    }
+    const auto limitedScan = kubilay::audio::scanSampleLibrary(sampleDirectory.getFile(), 1);
+    check(limitedScan.filesExamined <= 1, "sample scan respects the file-count safety limit");
+    const auto invalidScan = kubilay::audio::scanSampleLibrary(juce::File());
+    check(!invalidScan.error.empty(), "sample scanner rejects an invalid folder");
 
     if (failures != 0) {
         std::cerr << failures << " project model test(s) failed.\n";
