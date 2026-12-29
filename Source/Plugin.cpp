@@ -165,7 +165,6 @@ struct Editor:juce::AudioProcessorEditor,juce::Timer {
   masterLabel.setBounds(620,62,65,24); master.setBounds(685,58,160,30);
   for(int t=0;t<4;++t){int x=28+t*216;mixerLabels[t].setBounds(x,628,180,18);volumeSliders[t].setBounds(x,648,180,26);panSliders[t].setBounds(x,677,180,26);muteButtons[t].setBounds(x,708,78,26);soloButtons[t].setBounds(x+84,708,78,26);}
  }
- }
  private:
  void setupMixerControls(){
   const char* names[4]={"MELODY MIX","DRUMS MIX","BASS MIX","808 MIX"};
