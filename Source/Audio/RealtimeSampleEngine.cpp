@@ -119,6 +119,8 @@ void RealtimeSampleEngine::processBlock(juce::AudioBuffer<float>& output,
 {
     if (output.getNumChannels() == 0 || output.getNumSamples() == 0)
         return;
+    if (resetRequested.exchange(false, std::memory_order_acq_rel))
+        reset();
 
     juce::MidiBuffer::Iterator iterator(midi);
     juce::MidiMessage message;
