@@ -477,10 +477,10 @@ private:
                 String summary = "Found " + String((int)sampleCatalog.size()) +
                                  " readable audio sample(s).";
                 if (result.filesExamined >= 3000)
-                    summary += "\\nScan limit reached (3,000 files).";
+                    summary += "\nScan limit reached (3,000 files).";
                 const int previewCount = jmin(8, (int)sampleCatalog.size());
                 for (int i = 0; i < previewCount; ++i)
-                    summary += "\\n- " + String(sampleCatalog[(size_t)i].name) +
+                    summary += "\n- " + String(sampleCatalog[(size_t)i].name) +
                                "  (" + String(sampleCatalog[(size_t)i].durationSeconds, 2) + " s)";
                 showStatus("Sample library: " + String((int)sampleCatalog.size()) + " audio files");
                 AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon,
