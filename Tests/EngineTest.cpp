@@ -123,6 +123,13 @@ int main()
           "plugin state restores the assigned sample lane");
     check(restoredProcessor.getInstrumentZoneCount(2)==2,
           "plugin state restores every sample zone in the lane");
+    sourceProcessor.prepareToPlay(8000.0,512);
+    juce::AudioBuffer<float> mixedLaneBlock(2,512);
+    juce::MidiBuffer mixedLaneMidi;
+    mixedLaneMidi.addEvent(juce::MidiMessage::noteOn(1,60,0.8f),0);
+    sourceProcessor.processBlock(mixedLaneBlock,mixedLaneMidi);
+    check(mixedLaneBlock.getMagnitude(0,512)>0.001f,
+          "unassigned instrument lanes keep their built-in synth while another lane uses samples");
     fixtureFolder.deleteRecursively();
 
     auto* cutoff = p.params.getParameter ("cutoff");
