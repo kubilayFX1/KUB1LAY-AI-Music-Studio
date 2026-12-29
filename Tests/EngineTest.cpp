@@ -88,6 +88,17 @@ int main()
           "audio thread safely consumes a pending stop/reset request");
     sampler.clearSample();
     check(!sampler.hasSample(), "active sample can be disabled");
+
+    StudioProcessor sourceProcessor;
+    std::string processorLoadError;
+    check(sourceProcessor.loadInstrumentSample(2, fixtureFile, 57, processorLoadError),
+          "processor loads a sample into the selected independent lane");
+    juce::MemoryBlock processorState;
+    sourceProcessor.getStateInformation(processorState);
+    StudioProcessor restoredProcessor;
+    restoredProcessor.setStateInformation(processorState.getData(), (int)processorState.getSize());
+    check(restoredProcessor.hasInstrumentSample(2),
+          "plugin state restores the assigned sample lane");
     fixtureFolder.deleteRecursively();
 
     auto* cutoff = p.params.getParameter ("cutoff");
