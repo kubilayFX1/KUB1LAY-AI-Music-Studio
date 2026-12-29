@@ -17,6 +17,8 @@ class RealtimeSampleEngine
 {
 public:
     static constexpr int maximumVoices = 32;
+    static constexpr std::uint64_t maximumSampleBytes = 256ull * 1024ull * 1024ull;
+    static constexpr std::uint64_t maximumRetainedBytes = 512ull * 1024ull * 1024ull;
 
     RealtimeSampleEngine() = default;
     ~RealtimeSampleEngine() = default;
@@ -62,6 +64,7 @@ private:
     std::atomic<bool> resetRequested{false};
     // Written only by loadSample()/clearSample() on a non-audio thread.
     std::vector<std::unique_ptr<SampleData>> retainedSamples;
+    std::uint64_t retainedBytes = 0;
     std::array<Voice, maximumVoices> voices{};
     double outputSampleRate = 44100.0;
     std::uint64_t voiceAge = 0;
