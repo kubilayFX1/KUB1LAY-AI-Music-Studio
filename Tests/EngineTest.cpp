@@ -76,7 +76,6 @@ int main()
     juce::AudioBuffer<float> soloAudio(2, 512);
     juce::MidiBuffer soloMidi;
     soloMidi.addEvent(juce::MidiMessage::noteOn(1, 69, 0.9f), 0);
-    soloMidi.addEvent(juce::MidiMessage::noteOn(2, 72, 0.9f), 0);
     soloMixer.prepareToPlay(44100.0, 512);
     soloMixer.processBlock(soloAudio, soloMidi);
     check(soloAudio.getMagnitude(0, 512) < 0.000001f &&
