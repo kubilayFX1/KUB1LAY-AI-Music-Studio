@@ -255,8 +255,10 @@ int main() {
           "sample player renders a transposed MIDI pitch");
     check(octavePlayback.getNumSamples() == 400,
           "one-octave pitch increase halves one-shot sample duration");
-    check(std::abs(octavePlayback.getSample(0, 10)) <
-          std::abs(rootPlayback.getSample(0, 10)),
+    juce::AudioBuffer<float> quietPlayback;
+    check(samplePlayer.renderNote(45, 45, 8000.0, 0.5f, quietPlayback, samplePlayerError),
+          "sample player renders reduced velocity");
+    check(std::abs(quietPlayback.getSample(0, 10) - rootPlayback.getSample(0, 10) * 0.5f) < 0.0001f,
           "sample playback applies the requested velocity");
     check(!samplePlayer.renderNote(128, 45, 8000.0, 1.0f, octavePlayback, samplePlayerError),
           "sample player rejects MIDI pitches outside 0-127");
