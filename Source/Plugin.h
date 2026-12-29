@@ -60,6 +60,8 @@ public:
     }
     void setPlaying(bool);
     bool isPlaying() const { return playing.load(); }
+    bool isTrackMuted(int track) const noexcept { return track >= 0 && track < trackCount && trackMuteParams[(size_t)track]->load() > 0.5f; }
+    bool isTrackSolo(int track) const noexcept { return track >= 0 && track < trackCount && trackSoloParams[(size_t)track]->load() > 0.5f; }
     void setBpm(float v) { bpm.store(juce::jlimit(50.0f,200.0f,v)); }
     float getBpm() const { return bpm.load(); }
     int getPlayhead() const { return playhead.load(); }
