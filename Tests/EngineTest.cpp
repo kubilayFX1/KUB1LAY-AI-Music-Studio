@@ -76,6 +76,16 @@ int main()
     }
     check(sampleBlock.getMagnitude(0, 512) == 0.0f,
           "released sample voice does not remain stuck");
+    sampleBlock.clear();
+    sampleMidi.clear();
+    sampleMidi.addEvent(juce::MidiMessage::noteOn(1, 57, 0.9f), 0);
+    sampler.processBlock(sampleBlock, sampleMidi, 1);
+    sampler.requestReset();
+    sampleBlock.clear();
+    juce::MidiBuffer resetMidi;
+    sampler.processBlock(sampleBlock, resetMidi, 1);
+    check(sampleBlock.getMagnitude(0, 512) == 0.0f,
+          "audio thread safely consumes a pending stop/reset request");
     sampler.clearSample();
     check(!sampler.hasSample(), "active sample can be disabled");
     fixtureFolder.deleteRecursively();
