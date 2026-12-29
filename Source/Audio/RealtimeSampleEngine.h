@@ -29,6 +29,7 @@ public:
     bool hasSample() const noexcept { return activeSample.load(std::memory_order_acquire) != nullptr; }
     void prepare(double sampleRate) noexcept;
     void reset() noexcept;
+    void requestReset() noexcept { resetRequested.store(true, std::memory_order_release); }
     void processBlock(juce::AudioBuffer<float>& output, const juce::MidiBuffer& midi, int midiChannel = 0) noexcept;
 
 private:
@@ -58,6 +59,7 @@ private:
     void stopVoice(int note) noexcept;
 
     std::atomic<const SampleData*> activeSample{nullptr};
+    std::atomic<bool> resetRequested{false};
     // Written only by loadSample()/clearSample() on a non-audio thread.
     std::vector<std::unique_ptr<SampleData>> retainedSamples;
     std::array<Voice, maximumVoices> voices{};
