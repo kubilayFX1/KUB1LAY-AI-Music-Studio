@@ -19,6 +19,13 @@ bool addAudioReferenceClipToProject(core::Project& project, const std::string& a
                                     const std::string& clipName, double durationSeconds,
                                     std::string& error);
 
+// Resolves a project-relative audio asset and verifies its recorded content hash.
+bool resolveProjectAudioAsset(const juce::File& projectDirectory,
+                              const core::Project& project,
+                              const std::string& assetId,
+                              juce::File& resolvedFile,
+                              std::string& error);
+
 // Copies already-recorded project assets when a project is saved to another folder.
 bool copyProjectAssets(const core::Project& project,
                        const juce::File& sourceProjectDirectory,

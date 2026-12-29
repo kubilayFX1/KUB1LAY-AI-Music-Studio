@@ -414,13 +414,44 @@ private:
                 std::string error;
                 if (!core::projectFromJson(file.loadFileAsString(), candidate, error))
                 { reportError("Could not open project: " + String(error)); return; }
+                AudioBuffer<float> restoredReferenceAudio;
+                File restoredReferenceFile;
+                kubilay::audio::AudioFileInfo restoredReferenceInfo;
+                const core::Clip* referenceClip = nullptr;
+                for (const auto& track : candidate.tracks) {
+                    if (track.type != core::TrackType::Audio) continue;
+                    const auto clip = std::find_if(track.clips.begin(), track.clips.end(),
+                        [](const core::Clip& item) { return !item.sourceAssetId.empty(); });
+                    if (clip != track.clips.end()) { referenceClip = &*clip; break; }
+                }
+                if (referenceClip != nullptr) {
+                    File assetFile;
+                    if (!kubilay::audio::resolveProjectAudioAsset(
+                            file.getParentDirectory(), candidate, referenceClip->sourceAssetId,
+                            assetFile, error)) {
+                        reportError("Could not restore project reference audio: " + String(error));
+                        return;
+                    }
+                    if (!kubilay::audio::decodeAudioFile(
+                            assetFile, restoredReferenceAudio, restoredReferenceInfo, error)) {
+                        reportError("Could not decode project reference audio: " + String(error));
+                        return;
+                    }
+                    restoredReferenceFile = assetFile;
+                }
+
                 project = std::move(candidate);
                 currentProjectFile = file;
+                referenceAudio = std::move(restoredReferenceAudio);
+                referenceFile = restoredReferenceFile;
+                referenceInfo = restoredReferenceInfo;
                 selectedTrackIndex = 0;
                 selectedNoteIndex = -1;
                 refreshTrackSelector();
                 tempoSlider.setValue(project.tempoBpm, dontSendNotification);
-                showStatus("Opened: " + file.getFileName());
+                showStatus(referenceFile.existsAsFile()
+                    ? "Opened project and restored audio: " + file.getFileName()
+                    : "Opened: " + file.getFileName());
                 repaint();
             });
     }

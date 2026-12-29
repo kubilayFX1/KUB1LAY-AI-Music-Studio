@@ -300,6 +300,31 @@ int main() {
               "project assets copy when saving into a different project folder");
         check(relocatedProjectFolder.getChildFile(assetProject.assets[0].relativePath).existsAsFile(),
               "relocated project contains its referenced audio asset");
+        juce::File resolvedAudioAsset;
+        check(kubilay::audio::resolveProjectAudioAsset(
+                  relocatedProjectFolder, assetRestored, persistedAssetId,
+                  resolvedAudioAsset, importError),
+              "reopened project resolves its audio asset from the project-relative path");
+        check(resolvedAudioAsset.existsAsFile() &&
+              resolvedAudioAsset.getFileName() == persistedFile.getFileName(),
+              "resolved project audio points to the copied WAV asset");
+        juce::AudioBuffer<float> reopenedAudio;
+        kubilay::audio::AudioFileInfo reopenedInfo;
+        check(kubilay::audio::decodeAudioFile(
+                  resolvedAudioAsset, reopenedAudio, reopenedInfo, importError),
+              "reopened project decodes its persisted WAV reference audio");
+        check(reopenedAudio.getNumChannels() == 1 && reopenedAudio.getNumSamples() == 800 &&
+              reopenedInfo.durationSeconds > 0.09 && reopenedInfo.durationSeconds < 0.11,
+              "reopened project restores the reference audio samples and duration");
+        auto corruptedAssetProject = relocatedProjectFolder.getChildFile(assetRestored.assets[0].relativePath);
+        check(corruptedAssetProject.replaceWithText("corrupted audio"),
+              "test can corrupt a copied project audio asset");
+        juce::File rejectedResolvedAsset;
+        check(!kubilay::audio::resolveProjectAudioAsset(
+                  relocatedProjectFolder, assetRestored, persistedAssetId,
+                  rejectedResolvedAsset, importError) &&
+              importError.find("hash") != std::string::npos,
+              "reopened project rejects an audio asset whose content hash changed");
     }
     assetProjectFolder.deleteRecursively();
     relocatedProjectFolder.deleteRecursively();

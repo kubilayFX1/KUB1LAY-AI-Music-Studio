@@ -205,6 +205,50 @@ bool addAudioReferenceClipToProject(core::Project& project, const std::string& a
     return true;
 }
 
+bool resolveProjectAudioAsset(const juce::File& projectDirectory,
+                              const core::Project& project,
+                              const std::string& assetId,
+                              juce::File& resolvedFile,
+                              std::string& error)
+{
+    error.clear();
+    resolvedFile = juce::File{};
+    if (projectDirectory == juce::File{} || assetId.empty()) {
+        error = "Project directory and audio asset ID are required.";
+        return false;
+    }
+
+    const auto asset = std::find_if(project.assets.begin(), project.assets.end(),
+        [&assetId](const core::Asset& item) { return item.id == assetId; });
+    if (asset == project.assets.end()) {
+        error = "Arrangement clip references an audio asset that is not registered in the project.";
+        return false;
+    }
+    if (!isSafeRelativePath(asset->relativePath)) {
+        error = "Project audio asset has an unsafe relative path.";
+        return false;
+    }
+
+    const auto candidate = projectDirectory.getChildFile(asset->relativePath);
+    if (!candidate.existsAsFile()) {
+        error = "Project audio asset is missing: " + asset->relativePath;
+        return false;
+    }
+    if (!asset->contentHash.empty() &&
+        hashFile(candidate).toStdString() != asset->contentHash) {
+        error = "Project audio asset failed its content hash check.";
+        return false;
+    }
+
+    const auto extension = candidate.getFileExtension().toLowerCase();
+    if (extension != ".wav" && extension != ".mp3") {
+        error = "Project reference asset is not a supported WAV or MP3 file.";
+        return false;
+    }
+    resolvedFile = candidate;
+    return true;
+}
+
 bool copyProjectAssets(const core::Project& project,
                        const juce::File& sourceProjectDirectory,
                        const juce::File& destinationProjectDirectory,
