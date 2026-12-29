@@ -328,6 +328,56 @@ int main() {
     }
     assetProjectFolder.deleteRecursively();
     relocatedProjectFolder.deleteRecursively();
+
+    // A short generated MP3 fixture exercises the complete reference-audio path.
+    const auto mp3TestFolder = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                  .getChildFile("kub1lay_mp3_reference_test");
+    const auto mp3ProjectFolder = mp3TestFolder.getChildFile("Project");
+    mp3TestFolder.deleteRecursively();
+    check(mp3TestFolder.createDirectory(), "temporary MP3 fixture folder is created");
+    const auto mp3File = mp3TestFolder.getChildFile("reference-test.mp3");
+    const juce::String mp3FixtureBase64 =
+        "//tQxAAACixDLlWUgAGBFWYjOtAAB6rDjjOF02TxocEIHFgfXh8YHEYEHonlsy5aD6g7E2vw+GBQFAQDAoJEDE5o0aNsH3iAEAQxOD/BB050+c5fznL+7p93Lg+D4Ph8EAxKAMH9IAEIAAEEABhqOhh7cQgAQxTkZGgxtMo1uIUAgcb7B0p2czA4omYlhMYRhIt7r9bBHQHT4DlEmC1fhah2jCiW/47hhhLiRHr/5ImReLxiXf/y6ZF4vIl0u/xEFQVER7/gqgBSsYA4AdmAPP/7UsQEggpgIRC98QABS4Shoc/sSAHZgTgFyYAgBPGAjgcBltKwGZHsKjmFcA3JgpAHOYEmBeGBUgUhgXIEUYBiAVQNRw6CztWZp1+qijh78q3/rXb9NWjq/enG///vAgijAIFMYDQzWeTa0KMIFDUTNgmcszTENTMIOBKD78E3uJNueDbdkz85LoO/GKewCdHCjOtysWo35Kjvw/d9BFx5Vjb0WfuXnNCAG/ormHu60dEwEkBSMBQAcTAcwLgwMgFvMHdEgDMuIzgzGMRmMG0B//tSxA+DyzRXCg/sRsGNCuEBz9RIOzZUoyQxNzXjlsk2A1DBZpsus9VNvpCr6cijaJnztYA3zHeINXvTkFfeitiWs5KPbfrXVsfv6N3NbUGDgQZLJJphPHJ6qYVsIWGj5wHxowghgYWGC/gdCgAGpF4BpNVgaQlQGVioAUDxQBFy4X02f7c59P1ntIux+YZXXsLkmPHNsb3yi1xlLtl77nNvyxuwgmMYm8j2ZQhRkUumB1wAyKq0ZMXmWohoDubz6GCWBipkH7CqZAIGBmCIgaT/+1LEDwIJzCMQzf9CQV0K4ZX9iNhsl5lSRxmZ3/BuyyBsDWey26X36PIXxfKPUjTOuR6e6j9/+zsvk2jJgvakPlW/ToLCAwDACZgGwBYYDmA3mBwAehhDoYiZwwvrmbhhiphEgIsfrem7xZsz8bHymcnpdh/5RT2CPqyfIq/rjaL709T+9GUd9d8kk0jbjb1e0Vo+f662IOq33/zdAAAxEGWMBnANzAGwBcwDIDgMFaBmjCahI4xuZSaMjnAPDAMgEcwBYAsMAOAAAcANCICJMP/7UsQaAAr8IRM18QACNMIlZz0wAAsADwcALsTkYYY13Hep3e/9n37Ff/KSHo6bldWr/omq0a+j3gAVhhhhAAgAAEgFBgropAAA4wmS5BYCkwswPDIIByYWZnALSL5nWAYDQFJECNbGgHs0V414Dcw4H8ApYDFx2f4lMVEZIPU/8NgJIToQRH/9x7NSDkTb//J81NicGgbEE///NMrok+V2N////RSNCo5cNM+j////+bldjdboFRzQ0z7f////////5uV2N2GDFcqu/4HxEhXi//tSxAWAC7zZTBmVgAAAADSDgAAEhr/VGui3U/w+CmlflQIw+ozH4/l47CWq2v/JJUsWl/UR/+TEE1DY7Ec//+fPmhuilUz/x//nVzjE4c0/Zt8CBcQhsED//lAZNgmLCUCAn//wSDZMQU1FMy4xMDCqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo=";
+    juce::MemoryBlock mp3Bytes;
+    check(mp3Bytes.fromBase64Encoding(mp3FixtureBase64), "generated MP3 fixture decodes from its test payload");
+    check(mp3File.replaceWithData(mp3Bytes.getData(), mp3Bytes.getSize()),
+          "generated MP3 fixture is written to disk");
+    juce::AudioBuffer<float> importedMp3;
+    kubilay::audio::AudioFileInfo mp3Info;
+    check(kubilay::audio::decodeAudioFile(mp3File, importedMp3, mp3Info, importError),
+          "audio importer decodes a real MP3 reference file");
+    check(mp3Info.format == "MP3" && mp3Info.sampleRate >= 8000.0 &&
+          mp3Info.durationSeconds > 0.0 && importedMp3.getNumSamples() > 0,
+          "MP3 importer reports valid format, sample rate and duration");
+    auto mp3Project = project;
+    std::string mp3AssetId;
+    check(kubilay::audio::importAudioReferenceIntoProject(
+              mp3File, mp3ProjectFolder, mp3Project, mp3AssetId, importError),
+          "MP3 reference is copied into the project Assets folder");
+    check(mp3Project.assets.size() == 1 && mp3Project.assets[0].mediaType == "audio/mpeg",
+          "MP3 project asset records the MPEG media type");
+    check(kubilay::audio::addAudioReferenceClipToProject(
+              mp3Project, mp3AssetId, "reference-test", mp3Info.durationSeconds, importError),
+          "MP3 reference creates an Arrangement audio clip");
+    Project restoredMp3Project;
+    check(projectFromJson(projectToJson(mp3Project), restoredMp3Project, jsonError),
+          "MP3 project metadata and Arrangement clip survive JSON save/load");
+    juce::File restoredMp3File;
+    check(kubilay::audio::resolveProjectAudioAsset(
+              mp3ProjectFolder, restoredMp3Project, mp3AssetId,
+              restoredMp3File, importError),
+          "reopened MP3 project resolves its persisted audio asset");
+    juce::AudioBuffer<float> reopenedMp3;
+    kubilay::audio::AudioFileInfo reopenedMp3Info;
+    check(kubilay::audio::decodeAudioFile(
+              restoredMp3File, reopenedMp3, reopenedMp3Info, importError),
+          "reopened MP3 project decodes its persisted reference audio");
+    check(reopenedMp3.getNumChannels() == importedMp3.getNumChannels() &&
+          reopenedMp3.getNumSamples() == importedMp3.getNumSamples() &&
+          reopenedMp3Info.format == "MP3",
+          "MP3 audio samples and metadata survive project close/reopen");
+    mp3TestFolder.deleteRecursively();
+
     juce::AudioBuffer<float> rejectedReference;
     kubilay::audio::AudioFileInfo rejectedInfo;
     check(!kubilay::audio::decodeAudioFile(sampleFolder.getChildFile("missing.wav"),
