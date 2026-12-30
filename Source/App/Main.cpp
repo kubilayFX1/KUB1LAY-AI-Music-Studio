@@ -230,6 +230,8 @@ public:
         const float rightPeakHold = playbackBuffer.getChannelPeakHoldLevel(1);
         const float leftRms = playbackBuffer.getChannelRmsLevel(0);
         const float rightRms = playbackBuffer.getChannelRmsLevel(1);
+        const bool leftClipping = playbackBuffer.hasChannelClipped(0);
+        const bool rightClipping = playbackBuffer.hasChannelClipped(1);
         const float meterWidth = 180.0f;
         const float meterX = (float)getWidth() - 218.0f;
         const float leftMeterY = 173.0f;
@@ -288,6 +290,14 @@ public:
         };
         drawChannelMeter("L", leftMeterY, leftPeak, leftRms, leftPeakHold);
         drawChannelMeter("R", rightMeterY, rightPeak, rightRms, rightPeakHold);
+        if (leftClipping || rightClipping) {
+            g.setColour(Colour(0xffe05265));
+            g.setFont(FontOptions(8.0f, Font::bold));
+            if (leftClipping)
+                g.drawText("CLIP", (int)meterX + 184, (int)leftMeterY - 2, 32, 10, Justification::left);
+            if (rightClipping)
+                g.drawText("CLIP", (int)meterX + 184, (int)rightMeterY - 2, 32, 10, Justification::left);
+        }
 
         g.setColour(Colour(0xffaab0ca));
         g.setFont(FontOptions(12.0f, Font::bold));

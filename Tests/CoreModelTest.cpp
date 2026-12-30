@@ -499,6 +499,9 @@ int main() {
     check(clippingBuffer.hasClipped() &&
           std::abs(clippingBuffer.getPeakHoldLevel() - 1.2f) < 0.0001f,
           "master clipping latch and peak hold detect over-range samples");
+    check(clippingBuffer.hasChannelClipped(0) && clippingBuffer.hasChannelClipped(1) &&
+          !clippingBuffer.hasChannelClipped(-1) && !clippingBuffer.hasChannelClipped(2),
+          "stereo clipping latches identify each over-range channel and reject invalid indices");
     check(std::abs(clippingBuffer.getChannelPeakLevel(0) - 1.2f) < 0.0001f &&
           std::abs(clippingBuffer.getChannelPeakLevel(1) - 1.1f) < 0.0001f &&
           std::abs(clippingBuffer.getChannelPeakHoldLevel(0) - 1.2f) < 0.0001f &&
@@ -509,14 +512,16 @@ int main() {
     check(clippingBuffer.hasClipped(),
           "master clipping warning remains latched after playback stops");
     clippingBuffer.resetPeakHoldAndClipping();
-    check(!clippingBuffer.hasClipped() && clippingBuffer.getPeakHoldLevel() == 0.0f &&
+    check(!clippingBuffer.hasClipped() && !clippingBuffer.hasChannelClipped(0) &&
+          !clippingBuffer.hasChannelClipped(1) && clippingBuffer.getPeakHoldLevel() == 0.0f &&
           clippingBuffer.getChannelPeakHoldLevel(0) == 0.0f &&
           clippingBuffer.getChannelPeakHoldLevel(1) == 0.0f,
           "manual meter reset clears master and per-channel peak holds");
     clippingBuffer.start();
     clippingBuffer.process(clippingOutput, 0, 2);
-    check(clippingBuffer.hasClipped() && clippingBuffer.getPeakHoldLevel() >= 1.1f,
-          "meter reset allows subsequent clipping events to be detected again");
+    check(clippingBuffer.hasClipped() && clippingBuffer.hasChannelClipped(0) &&
+          clippingBuffer.hasChannelClipped(1) && clippingBuffer.getPeakHoldLevel() >= 1.1f,
+          "meter reset allows subsequent per-channel clipping events to be detected again");
 
     // Resampling converts source duration to the device rate without changing pitch/speed.
     juce::AudioBuffer<float> resampleSource(1, 4);

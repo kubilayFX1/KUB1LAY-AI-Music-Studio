@@ -25,6 +25,8 @@ bool AudioPlaybackBuffer::prepare(const juce::AudioBuffer<float>& source) noexce
     for (auto& level : publishedChannelRms)
         level.store(0.0f, std::memory_order_release);
     publishedClipping.store(false, std::memory_order_release);
+    for (auto& clipped : publishedChannelClipping)
+        clipped.store(false, std::memory_order_release);
 
     if (source.getNumChannels() <= 0 || source.getNumSamples() <= 0) {
         buffer.setSize(0, 0);
@@ -102,6 +104,8 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
         for (auto& level : publishedChannelPeakHold)
             level.store(0.0f, std::memory_order_release);
         publishedClipping.store(false, std::memory_order_release);
+        for (auto& clipped : publishedChannelClipping)
+            clipped.store(false, std::memory_order_release);
     }
     if (!playing) {
         publishedPosition.store(position, std::memory_order_release);
@@ -172,6 +176,8 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
         const float channelRms = channelSampleCounts[channel] > 0
             ? static_cast<float>(std::sqrt(channelSumSquares[channel] / channelSampleCounts[channel])) : 0.0f;
         publishedChannelRms[(size_t)channel].store(channelRms, std::memory_order_release);
+        if (channelPeaks[channel] >= 1.0f)
+            publishedChannelClipping[(size_t)channel].store(true, std::memory_order_release);
     }
     if (peak >= 1.0f)
         publishedClipping.store(true, std::memory_order_release);
