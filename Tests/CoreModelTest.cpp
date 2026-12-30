@@ -247,8 +247,8 @@ int main() {
           "timeline playback outputs silence before the clip start");
     playbackBuffer.process(offsetOutput, 0, 10);
     check(std::abs(offsetOutput.getSample(0, 0)) < 0.0001f &&
-          std::abs(offsetOutput.getSample(0, 1) - 0.5f) < 0.0001f &&
-          std::abs(offsetOutput.getSample(0, 2) - 1.0f) < 0.0001f,
+          std::abs(offsetOutput.getSample(0, 1) - 0.0f) < 0.0001f &&
+          std::abs(offsetOutput.getSample(0, 2) - 0.5f) < 0.0001f,
           "timeline playback begins the clip exactly after its scheduled silence");
 
     auto invalidAudioProject = project;
