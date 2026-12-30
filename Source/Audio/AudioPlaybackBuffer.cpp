@@ -21,6 +21,7 @@ bool AudioPlaybackBuffer::prepare(const juce::AudioBuffer<float>& source) noexce
     publishedRmsHold.store(0.0f, std::memory_order_release);
     publishedStereoCorrelation.store(0.0f, std::memory_order_release);
     publishedMonoCompatibilityRms.store(0.0f, std::memory_order_release);
+    publishedStereoWidth.store(0.0f, std::memory_order_release);
     publishedPeakHold.store(0.0f, std::memory_order_release);
     for (auto& level : publishedChannelPeak)
         level.store(0.0f, std::memory_order_release);
@@ -134,6 +135,7 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
         publishedRms.store(0.0f, std::memory_order_release);
         publishedStereoCorrelation.store(0.0f, std::memory_order_release);
         publishedMonoCompatibilityRms.store(0.0f, std::memory_order_release);
+        publishedStereoWidth.store(0.0f, std::memory_order_release);
         for (auto& level : publishedChannelPeak)
             level.store(0.0f, std::memory_order_release);
         for (auto& level : publishedChannelRms)
@@ -232,6 +234,30 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
         if (denominator > 1.0e-12)
             stereoCorrelation = static_cast<float>(juce::jlimit(-1.0, 1.0, crossSum / denominator));
     }
+    double midSquares = 0.0;
+    double sideSquares = 0.0;
+    std::uint64_t stereoFrameCount = 0;
+    if (output.getNumChannels() >= 2) {
+        const auto* leftSamples = output.getReadPointer(0, startSample);
+        const auto* rightSamples = output.getReadPointer(1, startSample);
+        for (int i = 0; i < count; ++i) {
+            const float left = leftSamples[i];
+            const float right = rightSamples[i];
+            if (!std::isfinite(left) || !std::isfinite(right))
+                continue;
+            const double mid = (static_cast<double>(left) + right) * 0.5;
+            const double side = (static_cast<double>(left) - right) * 0.5;
+            midSquares += mid * mid;
+            sideSquares += side * side;
+            ++stereoFrameCount;
+        }
+    }
+    const double midRms = stereoFrameCount > 0 ? std::sqrt(midSquares / stereoFrameCount) : 0.0;
+    const double sideRms = stereoFrameCount > 0 ? std::sqrt(sideSquares / stereoFrameCount) : 0.0;
+    const double widthTotal = midRms + sideRms;
+    const float stereoWidth = widthTotal > 1.0e-12
+        ? static_cast<float>(juce::jlimit(0.0, 1.0, sideRms / widthTotal)) : 0.0f;
+    publishedStereoWidth.store(stereoWidth, std::memory_order_release);
     publishedStereoCorrelation.store(stereoCorrelation, std::memory_order_release);
     publishedPeak.store(peak, std::memory_order_release);
     const float previousPeakHold = publishedPeakHold.load(std::memory_order_relaxed);

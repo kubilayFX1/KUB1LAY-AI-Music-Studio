@@ -466,6 +466,8 @@ int main() {
           std::abs(playbackOutput.getSample(1, 2) - 0.75f) < 0.0001f &&
           playbackOutput.getMagnitude(3, 1) == 0.0f,
           "mono playback is duplicated to stereo and padded with silence");
+    check(playbackBuffer.getStereoWidth() < 0.0001f,
+          "mono source duplicated to stereo reports zero stereo width");
 
     juce::AudioBuffer<float> stereoRmsSource(2, 4);
     stereoRmsSource.setSample(0, 0, 0.5f);
@@ -488,6 +490,8 @@ int main() {
           "stereo correlation reports +1 for in-phase channels");
     check(std::abs(stereoRmsBuffer.getMonoCompatibilityRms() - 0.375f) < 0.0001f,
           "mono compatibility RMS preserves the averaged in-phase stereo level");
+    check(stereoRmsBuffer.getStereoWidth() < 0.0001f,
+          "stereo width reports zero for identical in-phase channels");
     check(std::abs(stereoRmsBuffer.getStereoBalance() + (1.0f / 3.0f)) < 0.0001f,
           "stereo balance reports a leftward offset from asymmetric channel RMS levels");
     check(std::abs(playbackBuffer.getStereoBalance()) < 0.0001f,
@@ -509,6 +513,8 @@ int main() {
           "stereo correlation reports zero when one channel is silent");
     check(std::abs(rightOnlyBalanceBuffer.getStereoBalance() - 1.0f) < 0.0001f,
           "stereo balance reports hard right for right-only audio");
+    check(std::abs(rightOnlyBalanceBuffer.getStereoWidth() - 0.5f) < 0.0001f,
+          "stereo width reports balanced mid/side energy for a single-channel signal");
 
     juce::AudioBuffer<float> antiPhaseSource(2, 4);
     for (int i = 0; i < 4; ++i) {
@@ -523,6 +529,8 @@ int main() {
           "stereo correlation reports -1 for fully out-of-phase channels");
     check(antiPhaseBuffer.getMonoCompatibilityRms() < 0.0001f,
           "mono compatibility RMS detects complete cancellation for anti-phase audio");
+    check(std::abs(antiPhaseBuffer.getStereoWidth() - 1.0f) < 0.0001f,
+          "stereo width reports fully side-dominant for anti-phase channels");
     const float expectedMasterRms = std::sqrt((0.5f * 0.5f + 0.25f * 0.25f) / 2.0f);
     check(std::abs(stereoRmsBuffer.getRmsLevel() - expectedMasterRms) < 0.0001f &&
           std::abs(stereoRmsBuffer.getRmsHoldLevel() - expectedMasterRms) < 0.0001f,

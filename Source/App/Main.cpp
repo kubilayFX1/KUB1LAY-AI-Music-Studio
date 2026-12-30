@@ -236,6 +236,7 @@ public:
         const float stereoBalance = playbackBuffer.getStereoBalance();
         const float stereoCorrelation = playbackBuffer.getStereoCorrelation();
         const float monoCompatibilityRms = playbackBuffer.getMonoCompatibilityRms();
+        const float stereoWidth = playbackBuffer.getStereoWidth();
         const bool leftClipping = playbackBuffer.hasChannelClipped(0);
         const bool rightClipping = playbackBuffer.hasChannelClipped(1);
         const float meterWidth = 180.0f;
@@ -286,7 +287,7 @@ public:
                 ? String("C")
                 : (stereoBalance < 0.0f
                     ? String("L ") + String((int)std::round(-stereoBalance * 100.0f)) + "%"
-                    : String("R ") + String((int)std::round(stereoBalance * 100.0f)) + "%")) + " CORR " + String(stereoCorrelation, 2) + " MONO " + String(toMeterDb(monoCompatibilityRms), 1) + " dB";
+                    : String("R ") + String((int)std::round(stereoBalance * 100.0f)) + "%")) + " CORR " + String(stereoCorrelation, 2) + " MONO " + String(toMeterDb(monoCompatibilityRms), 1) + " dB WIDTH " + String((int)std::round(stereoWidth * 100.0f)) + "%";
         g.setFont(FontOptions(6.5f, Font::bold));
         g.drawText(meterReadout, (int)meterX - 635, 168, 630, 16, Justification::right);
         if (masterClipping) {
