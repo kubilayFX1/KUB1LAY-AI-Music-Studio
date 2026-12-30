@@ -1246,6 +1246,47 @@ int main() {
         check(!estimateTempo(invalidStrengthOnsets, 40.0, 240.0, estimate, tempoError),
               "tempo estimator rejects non-finite onset strengths");
 
+        // Beat-grid phase should align the regular pulse and ignore weak off-grid attacks.
+        std::vector<OnsetEvent> phaseOnsets;
+        for (std::size_t i = 0; i < 17; ++i) {
+            OnsetEvent beat;
+            beat.frameIndex = i;
+            beat.timeSeconds = 0.13 + static_cast<double>(i) * 0.5;
+            beat.strength = 1.0f;
+            phaseOnsets.push_back(beat);
+            if (i == 4 || i == 9 || i == 14) {
+                OnsetEvent weak = beat;
+                weak.timeSeconds += 0.19;
+                weak.strength = 0.01f;
+                phaseOnsets.push_back(weak);
+            }
+        }
+        std::sort(phaseOnsets.begin(), phaseOnsets.end(),
+                  [](const OnsetEvent& left, const OnsetEvent& right) {
+                      return left.timeSeconds < right.timeSeconds;
+                  });
+        BeatGrid grid;
+        TempoEstimate phaseTempo{120.0, 0.95f, phaseOnsets.size() - 1};
+        check(estimateBeatGrid(phaseOnsets, phaseTempo, grid, tempoError),
+              "beat-grid estimator accepts a valid tempo and onset sequence");
+        check(grid.beatTimesSeconds.size() >= 15 &&
+              std::abs(grid.phaseSeconds - 0.13) < 0.03 &&
+              grid.confidence > 0.80f,
+              "beat-grid phase follows strong periodic attacks rather than weak off-grid events");
+        if (grid.beatTimesSeconds.size() >= 2)
+            check(std::abs((grid.beatTimesSeconds[1] - grid.beatTimesSeconds[0]) - 0.5) < 1.0e-9,
+                  "beat-grid positions preserve the estimated beat interval");
+
+        const auto preservedGrid = grid.beatTimesSeconds;
+        check(!estimateBeatGrid(phaseOnsets, TempoEstimate{}, grid, tempoError) &&
+              grid.beatTimesSeconds == preservedGrid,
+              "invalid tempo leaves the previous beat grid unchanged");
+        auto invalidPhaseOnsets = phaseOnsets;
+        invalidPhaseOnsets[2].strength = -0.1f;
+        check(!estimateBeatGrid(invalidPhaseOnsets, phaseTempo, grid, tempoError) &&
+              grid.beatTimesSeconds == preservedGrid,
+              "negative onset strength is rejected without replacing the previous beat grid");
+
         // Validate common musical tempos across a broad operating range.
         const double referenceTempos[] = {60.0, 90.0, 120.0, 140.0, 160.0};
         for (const double referenceBpm : referenceTempos) {

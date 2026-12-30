@@ -316,4 +316,93 @@ bool estimateTempo(const std::vector<OnsetEvent>& onsets,
     return true;
 }
 
+
+
+bool estimateBeatGrid(const std::vector<OnsetEvent>& onsets,
+                      const TempoEstimate& tempo,
+                      BeatGrid& destination,
+                      std::string& error) {
+    if (!std::isfinite(tempo.bpm) || tempo.bpm < 30.0 || tempo.bpm > 300.0 ||
+        !std::isfinite(tempo.confidence) || tempo.confidence < 0.0f ||
+        tempo.confidence > 1.0f) {
+        error = "Beat-grid estimation requires a valid tempo estimate.";
+        return false;
+    }
+    if (onsets.size() < 2) {
+        error = "Beat-grid estimation requires at least two onset events.";
+        return false;
+    }
+
+    for (std::size_t i = 0; i < onsets.size(); ++i) {
+        if (!std::isfinite(onsets[i].timeSeconds) || onsets[i].timeSeconds < 0.0 ||
+            !std::isfinite(onsets[i].strength) || onsets[i].strength < 0.0f ||
+            (i > 0 && onsets[i].timeSeconds <= onsets[i - 1].timeSeconds)) {
+            error = "Beat-grid estimation requires finite, increasing onset times and finite non-negative strengths.";
+            return false;
+        }
+    }
+
+    const double beatSeconds = 60.0 / tempo.bpm;
+    const double tolerance = std::max(0.025, beatSeconds * 0.12);
+    double maximumStrength = 0.0;
+    for (const auto& onset : onsets)
+        maximumStrength = std::max(maximumStrength, static_cast<double>(onset.strength));
+
+    double phase = 0.0;
+    double bestScore = -1.0;
+    double totalWeight = 0.0;
+    for (const auto& onset : onsets) {
+        const double weight = maximumStrength > 1.0e-12
+            ? std::max(0.05, static_cast<double>(onset.strength) / maximumStrength)
+            : 1.0;
+        totalWeight += weight;
+        double candidatePhase = std::fmod(onset.timeSeconds, beatSeconds);
+        if (candidatePhase < 0.0)
+            candidatePhase += beatSeconds;
+
+        double score = 0.0;
+        for (const auto& other : onsets) {
+            const double otherWeight = maximumStrength > 1.0e-12
+                ? std::max(0.05, static_cast<double>(other.strength) / maximumStrength)
+                : 1.0;
+            double distance = std::abs(std::fmod(other.timeSeconds, beatSeconds) -
+                                       candidatePhase);
+            distance = std::min(distance, beatSeconds - distance);
+            const double normalized = distance / tolerance;
+            score += otherWeight * std::exp(-0.5 * normalized * normalized);
+        }
+        if (score > bestScore) {
+            bestScore = score;
+            phase = candidatePhase;
+        }
+    }
+
+    const double firstTime = onsets.front().timeSeconds;
+    const double lastTime = onsets.back().timeSeconds;
+    const double firstIndex = std::ceil((firstTime - phase) / beatSeconds - 1.0e-9);
+    const double lastIndex = std::floor((lastTime - phase) / beatSeconds + 1.0e-9);
+    if (!std::isfinite(firstIndex) || !std::isfinite(lastIndex) ||
+        lastIndex < firstIndex || lastIndex - firstIndex > 100000.0) {
+        error = "Beat-grid range is empty or exceeds the supported 100000-beat limit.";
+        return false;
+    }
+
+    BeatGrid candidate;
+    candidate.bpm = tempo.bpm;
+    candidate.phaseSeconds = phase;
+    candidate.confidence = static_cast<float>(std::clamp(bestScore / totalWeight, 0.0, 1.0));
+    candidate.beatTimesSeconds.reserve(static_cast<std::size_t>(lastIndex - firstIndex + 1.0));
+    for (double index = firstIndex; index <= lastIndex; index += 1.0)
+        candidate.beatTimesSeconds.push_back(phase + index * beatSeconds);
+
+    if (candidate.beatTimesSeconds.size() < 2) {
+        error = "Beat-grid estimation found fewer than two beat positions in the onset range.";
+        return false;
+    }
+
+    destination = std::move(candidate);
+    error.clear();
+    return true;
+}
+
 } // namespace kubilay::analysis

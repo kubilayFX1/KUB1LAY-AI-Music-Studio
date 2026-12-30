@@ -69,4 +69,19 @@ bool estimateTempo(const std::vector<OnsetEvent>& onsets,
                    TempoEstimate& destination,
                    std::string& error);
 
+
+struct BeatGrid {
+    double bpm = 0.0;
+    double phaseSeconds = 0.0;
+    float confidence = 0.0f;
+    std::vector<double> beatTimesSeconds;
+};
+
+// Fits a stable beat phase to detected onsets and returns beat positions
+// spanning the observed onset range. Weak attacks contribute less to phase.
+bool estimateBeatGrid(const std::vector<OnsetEvent>& onsets,
+                      const TempoEstimate& tempo,
+                      BeatGrid& destination,
+                      std::string& error);
+
 } // namespace kubilay::analysis
