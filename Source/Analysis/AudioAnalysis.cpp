@@ -204,25 +204,42 @@ bool estimateTempo(const std::vector<OnsetEvent>& onsets,
 
     for (std::size_t i = 0; i < onsets.size(); ++i) {
         if (!std::isfinite(onsets[i].timeSeconds) || onsets[i].timeSeconds < 0.0 ||
+            !std::isfinite(onsets[i].strength) || onsets[i].strength < 0.0f ||
             (i > 0 && onsets[i].timeSeconds <= onsets[i - 1].timeSeconds)) {
-            error = "Tempo estimation requires finite, strictly increasing onset times.";
+            error = "Tempo estimation requires finite, increasing onset times and finite non-negative strengths.";
             return false;
         }
     }
 
-    struct Interval { double seconds; };
+    struct Interval { double seconds; double weight; };
     std::vector<Interval> intervals;
     // Keep longer gaps: real performances can contain several missed attacks
     // between detected onsets. The BPM range provides a bounded, musical limit.
     const double maximumIntervalSeconds = std::max(3.0, 8.0 * 60.0 / minimumBpm);
     for (std::size_t i = 1; i < onsets.size(); ++i) {
         const double delta = onsets[i].timeSeconds - onsets[i - 1].timeSeconds;
-        if (delta >= 0.20 && delta <= maximumIntervalSeconds)
-            intervals.push_back({delta});
+        if (delta >= 0.20 && delta <= maximumIntervalSeconds) {
+            const double leftStrength = static_cast<double>(onsets[i - 1].strength);
+            const double rightStrength = static_cast<double>(onsets[i].strength);
+            intervals.push_back({delta, std::sqrt(leftStrength * rightStrength)});
+        }
     }
     if (intervals.size() < 2) {
         error = "Tempo estimation requires at least two usable onset intervals.";
         return false;
+    }
+
+    // Stronger attacks contribute more to the pulse fit. If callers do not
+    // provide strengths, preserve the previous uniform-weight behaviour.
+    double maximumStrengthWeight = 0.0;
+    for (const auto& interval : intervals)
+        maximumStrengthWeight = std::max(maximumStrengthWeight, interval.weight);
+    if (maximumStrengthWeight <= 1.0e-12) {
+        for (auto& interval : intervals)
+            interval.weight = 1.0;
+    } else {
+        for (auto& interval : intervals)
+            interval.weight = std::clamp(interval.weight / maximumStrengthWeight, 0.05, 1.0);
     }
 
     double bestBpm = 0.0;
@@ -248,7 +265,7 @@ bool estimateTempo(const std::vector<OnsetEvent>& onsets,
                 const double residual = std::abs(interval.seconds - beats * seedBeatSeconds);
                 if (residual > seedInlierTolerance)
                     continue;
-                const double weight = 1.0 / std::sqrt(static_cast<double>(beats));
+                const double weight = interval.weight / std::sqrt(static_cast<double>(beats));
                 weightedBeatNumerator += weight * beats * interval.seconds;
                 weightedBeatDenominator += weight * beats * beats;
             }
@@ -273,7 +290,7 @@ bool estimateTempo(const std::vector<OnsetEvent>& onsets,
                 const double residual = std::abs(interval.seconds - beats * beatSeconds);
                 const double normalized = residual / tolerance;
                 const double fit = std::exp(-0.5 * normalized * normalized);
-                const double weight = 1.0 / std::sqrt(static_cast<double>(beats));
+                const double weight = interval.weight / std::sqrt(static_cast<double>(beats));
                 score += fit * weight;
                 totalWeight += weight;
             }

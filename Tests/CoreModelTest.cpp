@@ -1209,6 +1209,43 @@ int main() {
               estimate.confidence > 0.55f,
               "tempo estimator resists occasional false-positive onset detections");
 
+        // Weak accidental attacks should have less influence than strong beat attacks.
+        std::vector<OnsetEvent> strengthWeightedOnsets;
+        for (std::size_t i = 0; i < 21; ++i) {
+            OnsetEvent beat;
+            beat.frameIndex = i;
+            beat.timeSeconds = static_cast<double>(i) * 0.6;
+            beat.strength = 1.0f;
+            strengthWeightedOnsets.push_back(beat);
+            if (i == 4 || i == 10 || i == 16) {
+                OnsetEvent weak = beat;
+                weak.timeSeconds += 0.22;
+                weak.strength = 0.01f;
+                strengthWeightedOnsets.push_back(weak);
+            }
+        }
+        std::sort(strengthWeightedOnsets.begin(), strengthWeightedOnsets.end(),
+                  [](const OnsetEvent& left, const OnsetEvent& right) {
+                      return left.timeSeconds < right.timeSeconds;
+                  });
+        check(estimateTempo(strengthWeightedOnsets, 60.0, 180.0, estimate, tempoError) &&
+              std::abs(estimate.bpm - 100.0) < 0.5 &&
+              estimate.confidence > 0.75f,
+              "tempo fitting gives weak false-positive attacks less influence than strong beats");
+
+        // Zero-strength inputs retain compatibility with callers that omit onset strength.
+        auto unweightedOnsets = onsets;
+        for (auto& event : unweightedOnsets)
+            event.strength = 0.0f;
+        check(estimateTempo(unweightedOnsets, 40.0, 240.0, estimate, tempoError) &&
+              std::abs(estimate.bpm - 120.0) < 0.01,
+              "tempo fitting falls back to uniform weights when all onset strengths are zero");
+
+        auto invalidStrengthOnsets = onsets;
+        invalidStrengthOnsets[2].strength = std::numeric_limits<float>::quiet_NaN();
+        check(!estimateTempo(invalidStrengthOnsets, 40.0, 240.0, estimate, tempoError),
+              "tempo estimator rejects non-finite onset strengths");
+
         // Validate common musical tempos across a broad operating range.
         const double referenceTempos[] = {60.0, 90.0, 120.0, 140.0, 160.0};
         for (const double referenceBpm : referenceTempos) {
