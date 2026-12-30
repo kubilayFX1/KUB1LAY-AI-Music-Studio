@@ -309,6 +309,74 @@ int main() {
     }
     check(mutedSoloMatches, "a muted solo track does not silence other audible tracks");
 
+    // Bus routing must affect rendered audio, not merely persist as project metadata.
+    auto busRenderProject = project;
+    Track renderBus;
+    renderBus.id = "render-bus";
+    renderBus.name = "RENDER BUS";
+    renderBus.type = TrackType::Bus;
+    renderBus.gainDb = 6.0f;
+    busRenderProject.tracks.push_back(renderBus);
+    busRenderProject.tracks[0].outputBusId = "render-bus";
+    juce::AudioBuffer<float> busRender;
+    check(kubilay::audio::renderProject(busRenderProject, 8000.0, busRender, audioError),
+          "track routed through a Bus renders successfully");
+    float busPeak = 0.0f;
+    for (int ch = 0; ch < busRender.getNumChannels(); ++ch)
+        for (int i = 0; i < busRender.getNumSamples(); ++i)
+            busPeak = std::max(busPeak, std::abs(busRender.getSample(ch, i)));
+    check(busPeak > peak * 0.98f && busPeak < peak * 1.02f,
+          "Bus gain and center pan are applied to routed track audio");
+
+    auto mutedBusProject = busRenderProject;
+    mutedBusProject.tracks[1].muted = true;
+    juce::AudioBuffer<float> mutedBusRender;
+    check(kubilay::audio::renderProject(mutedBusProject, 8000.0, mutedBusRender, audioError),
+          "muted Bus project renders successfully");
+    float mutedBusPeak = 0.0f;
+    for (int ch = 0; ch < mutedBusRender.getNumChannels(); ++ch)
+        for (int i = 0; i < mutedBusRender.getNumSamples(); ++i)
+            mutedBusPeak = std::max(mutedBusPeak, std::abs(mutedBusRender.getSample(ch, i)));
+    check(mutedBusPeak < 0.000001f, "muting a Bus silences every track routed through it");
+
+    auto hardRightBusProject = busRenderProject;
+    hardRightBusProject.tracks[1].pan = 1.0f;
+    juce::AudioBuffer<float> hardRightBusRender;
+    check(kubilay::audio::renderProject(hardRightBusProject, 8000.0, hardRightBusRender, audioError),
+          "hard-right Bus project renders successfully");
+    float hardRightBusLeftPeak = 0.0f;
+    for (int i = 0; i < hardRightBusRender.getNumSamples(); ++i)
+        hardRightBusLeftPeak = std::max(hardRightBusLeftPeak,
+                                        std::abs(hardRightBusRender.getSample(0, i)));
+    check(hardRightBusLeftPeak < 0.000001f,
+          "Bus hard-right pan removes routed signal from the left channel");
+
+    auto soloBusProject = busRenderProject;
+    Track directTrack = melody;
+    directTrack.id = "direct-track";
+    directTrack.name = "DIRECT";
+    directTrack.clips[0].id = "direct-clip";
+    directTrack.clips[0].notes[0].noteNumber = 48;
+    soloBusProject.tracks.push_back(directTrack);
+    soloBusProject.tracks[1].solo = true;
+    juce::AudioBuffer<float> soloBusRender;
+    check(kubilay::audio::renderProject(soloBusProject, 8000.0, soloBusRender, audioError),
+          "solo Bus project renders successfully");
+    juce::AudioBuffer<float> soloBusReference;
+    check(kubilay::audio::renderProject(busRenderProject, 8000.0, soloBusReference, audioError),
+          "Bus-only reference render succeeds");
+    bool soloBusMatches = soloBusRender.getNumSamples() == soloBusReference.getNumSamples();
+    if (soloBusMatches) {
+        for (int ch = 0; ch < 2 && soloBusMatches; ++ch)
+            for (int i = 0; i < soloBusRender.getNumSamples(); ++i)
+                if (std::abs(soloBusRender.getSample(ch, i) -
+                             soloBusReference.getSample(ch, i)) > 0.00001f) {
+                    soloBusMatches = false;
+                    break;
+                }
+    }
+    check(soloBusMatches, "solo Bus keeps routed tracks audible and excludes direct tracks");
+
     // Real-time playback buffer: preparation copies samples off the callback,
     // while processing copies prepared data without decoding or allocating.
     juce::AudioBuffer<float> playbackSource(2, 6);
