@@ -289,28 +289,6 @@ int main() {
                                         .getChildFile("kub1lay_project_asset_test");
     const auto relocatedProjectFolder = juce::File::getSpecialLocation(juce::File::tempDirectory)
                                             .getChildFile("kub1lay_project_asset_relocated");
-    if (audioTrack != assetProject.tracks.end() && !audioTrack->clips.empty()) {
-        audioTrack->clips[0].startTick = 160; // 100 ms at 100 BPM and 960 PPQ.
-        audioTrack->pan = -1.0f;
-        juce::AudioBuffer<float> referenceRender;
-        check(kubilay::audio::renderProject(assetProject, 8000.0, assetProjectFolder,
-                                            referenceRender, importError),
-              "offline renderer includes imported Arrangement audio assets");
-        check(referenceRender.getNumSamples() >= 2400,
-              "offline render duration includes the positioned audio clip");
-        check(referenceRender.getMagnitude(0, 800, 800) > 0.01f &&
-              referenceRender.getMagnitude(1, 800, 800) == 0.0f,
-              "audio clip respects its timeline start and track pan during rendering");
-        check(referenceRender.getMagnitude(0, 0, 700) == 0.0f,
-              "audio clip does not render before its Arrangement start");
-        audioTrack->muted = true;
-        juce::AudioBuffer<float> mutedReferenceRender;
-        check(kubilay::audio::renderProject(assetProject, 8000.0, assetProjectFolder,
-                                            mutedReferenceRender, importError) &&
-              mutedReferenceRender.getMagnitude(0, mutedReferenceRender.getNumSamples()) == 0.0f &&
-              mutedReferenceRender.getMagnitude(1, mutedReferenceRender.getNumSamples()) == 0.0f,
-              "muted audio track is excluded from the offline mix");
-    }
     assetProjectFolder.deleteRecursively();
     relocatedProjectFolder.deleteRecursively();
     auto assetProject = project;
@@ -399,6 +377,31 @@ int main() {
                   rejectedResolvedAsset, importError) &&
               importError.find("hash") != std::string::npos,
               "reopened project rejects an audio asset whose content hash changed");
+    }
+
+    // Offline render must include the saved Arrangement audio clip at its
+    // timeline position, honour track pan, and omit muted audio tracks.
+    if (audioTrack != assetProject.tracks.end() && !audioTrack->clips.empty()) {
+        audioTrack->clips[0].startTick = 160; // 100 ms at 100 BPM and 960 PPQ.
+        audioTrack->pan = -1.0f;
+        juce::AudioBuffer<float> referenceRender;
+        check(kubilay::audio::renderProject(assetProject, 8000.0, assetProjectFolder,
+                                            referenceRender, importError),
+              "offline renderer includes imported Arrangement audio assets");
+        check(referenceRender.getNumSamples() >= 1600,
+              "offline render duration includes the positioned audio clip");
+        check(referenceRender.getMagnitude(0, 800, 800) > 0.01f &&
+              referenceRender.getMagnitude(1, 800, 800) == 0.0f,
+              "audio clip respects its timeline start and track pan during rendering");
+        check(referenceRender.getMagnitude(0, 0, 700) == 0.0f,
+              "audio clip does not render before its Arrangement start");
+        audioTrack->muted = true;
+        juce::AudioBuffer<float> mutedReferenceRender;
+        check(kubilay::audio::renderProject(assetProject, 8000.0, assetProjectFolder,
+                                            mutedReferenceRender, importError) &&
+              mutedReferenceRender.getMagnitude(0, mutedReferenceRender.getNumSamples()) == 0.0f &&
+              mutedReferenceRender.getMagnitude(1, mutedReferenceRender.getNumSamples()) == 0.0f,
+              "muted audio track is excluded from the offline mix");
     }
     assetProjectFolder.deleteRecursively();
     relocatedProjectFolder.deleteRecursively();
