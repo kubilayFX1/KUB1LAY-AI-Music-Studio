@@ -222,6 +222,22 @@ int main() {
           playbackOutput.getMagnitude(3, 1) == 0.0f,
           "mono playback is duplicated to stereo and padded with silence");
 
+    // Resampling converts source duration to the device rate without changing pitch/speed.
+    juce::AudioBuffer<float> resampleSource(1, 4);
+    resampleSource.setSample(0, 0, 0.0f); resampleSource.setSample(0, 1, 1.0f);
+    resampleSource.setSample(0, 2, 0.0f); resampleSource.setSample(0, 3, -1.0f);
+    check(playbackBuffer.prepareResampled(resampleSource, 24000.0, 48000.0) && playbackBuffer.getLengthInSamples() == 8,
+          "playback preparation resamples source audio to the device rate");
+    playbackBuffer.start();
+    juce::AudioBuffer<float> resampledOutput(2, 8);
+    playbackBuffer.process(resampledOutput, 0, 8);
+    check(std::abs(resampledOutput.getSample(0, 2) - 1.0f) < 0.0001f &&
+          std::abs(resampledOutput.getSample(0, 4)) < 0.0001f &&
+          std::abs(resampledOutput.getSample(0, 6) + 1.0f) < 0.0001f,
+          "linear resampling preserves expected sample positions and pitch timing");
+    check(!playbackBuffer.prepareResampled(resampleSource, 0.0, 48000.0),
+          "playback resampling rejects an invalid source sample rate");
+
     auto invalidAudioProject = project;
     invalidAudioProject.tempoBpm = 0.0;
     juce::AudioBuffer<float> rejectedRender;

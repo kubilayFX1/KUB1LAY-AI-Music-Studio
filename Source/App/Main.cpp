@@ -33,6 +33,8 @@ public:
         addAndMakeVisible(exportMidiButton);
         addAndMakeVisible(exportWavButton);
         addAndMakeVisible(importReferenceButton);
+        addAndMakeVisible(playButton);
+        addAndMakeVisible(stopButton);
         addAndMakeVisible(scanSamplesButton);
         addAndMakeVisible(statusLabel);
         addAndMakeVisible(trackSelector);
@@ -49,6 +51,8 @@ public:
         exportMidiButton.setButtonText("EXPORT MIDI");
         exportWavButton.setButtonText("EXPORT WAV");
         importReferenceButton.setButtonText("IMPORT AUDIO");
+        playButton.setButtonText("PLAY");
+        stopButton.setButtonText("STOP");
         scanSamplesButton.setButtonText("SCAN SAMPLES");
         statusLabel.setText("Ready", dontSendNotification);
         statusLabel.setColour(Label::textColourId, Colour(0xff858ba8));
@@ -73,6 +77,8 @@ public:
         exportMidiButton.onClick = [this] { chooseExportMidi(); };
         exportWavButton.onClick = [this] { chooseExportWav(); };
         importReferenceButton.onClick = [this] { chooseImportReference(); };
+        playButton.onClick = [this] { playReferenceAudio(); };
+        stopButton.onClick = [this] { playbackBuffer.stop(); showStatus("Playback stopped."); };
         scanSamplesButton.onClick = [this] { chooseSampleFolder(); };
 
         tempoSlider.setRange(50.0, 200.0, 1.0);
@@ -98,7 +104,11 @@ public:
         shutdownAudio();
     }
 
-    void prepareToPlay(int, double) override {}
+    void prepareToPlay(int, double sampleRate) override
+    {
+        if (std::isfinite(sampleRate) && sampleRate > 0.0)
+            deviceSampleRate.store(sampleRate, std::memory_order_release);
+    }
 
     void getNextAudioBlock(const AudioSourceChannelInfo& bufferToFill) override
     {
@@ -257,6 +267,8 @@ public:
         exportMidiButton.setBounds(296, 116, 104, 28);
         exportWavButton.setBounds(406, 116, 96, 28);
         importReferenceButton.setBounds(510, 116, 112, 28);
+        playButton.setBounds(628, 116, 62, 28);
+        stopButton.setBounds(696, 116, 62, 28);
         trackSelector.setBounds(630, 116, 150, 28);
         statusLabel.setBounds(790, 116, getWidth() - 820, 28);
         trackSelector.setVisible(pianoMode);
@@ -530,6 +542,29 @@ private:
             });
     }
 
+    void playReferenceAudio()
+    {
+        if (referenceAudio.getNumSamples() <= 0 || referenceInfo.sampleRate <= 0.0) {
+            reportError("Import a WAV or MP3 reference before pressing Play.");
+            return;
+        }
+        const double outputRate = deviceSampleRate.load(std::memory_order_acquire);
+        if (!std::isfinite(outputRate) || outputRate <= 0.0) {
+            reportError("The audio device has not reported a valid sample rate.");
+            return;
+        }
+        // Stop the callback before replacing its prepared playback memory.
+        shutdownAudio();
+        if (!playbackBuffer.prepareResampled(referenceAudio, referenceInfo.sampleRate, outputRate)) {
+            setAudioChannels(0, 2);
+            reportError("Could not prepare reference audio for the current device sample rate.");
+            return;
+        }
+        setAudioChannels(0, 2);
+        playbackBuffer.start();
+        showStatus("Playing reference audio at " + String(outputRate, 0) + " Hz.");
+    }
+
     void chooseImportReference()
     {
         chooser = std::make_unique<FileChooser>("Import audio reference (WAV / MP3)",
@@ -756,9 +791,11 @@ private:
     ComboBox trackSelector;
     TextButton arrangementButton, pianoRollButton, addTrackButton, addNoteButton;
     TextButton saveButton, openButton, importMidiButton, exportMidiButton, exportWavButton, importReferenceButton, scanSamplesButton;
+    TextButton playButton, stopButton;
     ThreadPool importJobs{1};
     AudioBuffer<float> referenceAudio;
     kubilay::audio::AudioPlaybackBuffer playbackBuffer;
+    std::atomic<double> deviceSampleRate{44100.0};
     std::vector<kubilay::audio::AudioWaveformPoint> referenceWaveform;
     File referenceFile;
     File currentProjectFile;

@@ -1,6 +1,8 @@
 #include "AudioPlaybackBuffer.h"
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace kubilay::audio {
 
@@ -18,6 +20,36 @@ bool AudioPlaybackBuffer::prepare(const juce::AudioBuffer<float>& source) noexce
 
     buffer.makeCopyOf(source, true);
     return true;
+}
+
+bool AudioPlaybackBuffer::prepareResampled(const juce::AudioBuffer<float>& source,
+                                           double sourceSampleRate,
+                                           double targetSampleRate) noexcept
+{
+    if (source.getNumChannels() <= 0 || source.getNumSamples() <= 0 ||
+        !std::isfinite(sourceSampleRate) || !std::isfinite(targetSampleRate) ||
+        sourceSampleRate <= 0.0 || targetSampleRate <= 0.0)
+        return false;
+    const long double scaledLength = static_cast<long double>(source.getNumSamples()) * targetSampleRate / sourceSampleRate;
+    if (!std::isfinite(static_cast<double>(scaledLength)) || scaledLength < 1.0L ||
+        scaledLength > static_cast<long double>(std::numeric_limits<int>::max()))
+        return false;
+    const int outputSamples = static_cast<int>(std::llround(scaledLength));
+    if (outputSamples <= 0) return false;
+    juce::AudioBuffer<float> converted(source.getNumChannels(), outputSamples);
+    const double sourceStep = sourceSampleRate / targetSampleRate;
+    for (int channel = 0; channel < source.getNumChannels(); ++channel) {
+        const auto* input = source.getReadPointer(channel);
+        auto* output = converted.getWritePointer(channel);
+        for (int i = 0; i < outputSamples; ++i) {
+            const double sourcePosition = std::min(static_cast<double>(source.getNumSamples() - 1), i * sourceStep);
+            const int index = static_cast<int>(sourcePosition);
+            const int nextIndex = std::min(index + 1, source.getNumSamples() - 1);
+            const float fraction = static_cast<float>(sourcePosition - index);
+            output[i] = input[index] + (input[nextIndex] - input[index]) * fraction;
+        }
+    }
+    return prepare(converted);
 }
 
 void AudioPlaybackBuffer::start() noexcept

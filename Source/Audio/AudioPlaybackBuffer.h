@@ -12,6 +12,8 @@ class AudioPlaybackBuffer
 {
 public:
     bool prepare(const juce::AudioBuffer<float>& source) noexcept;
+    bool prepareResampled(const juce::AudioBuffer<float>& source,
+                          double sourceSampleRate, double targetSampleRate) noexcept;
     void start() noexcept;
     void stop() noexcept;
     void process(juce::AudioBuffer<float>& output, int startSample, int numSamples) noexcept;
