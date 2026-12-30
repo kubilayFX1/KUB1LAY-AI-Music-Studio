@@ -248,8 +248,11 @@ public:
             g.setColour(Colour(0xffe05265));
             g.drawText("CLIP", (int)meterX + 128, 168, 48, 16, Justification::right);
         }
+        g.setColour(Colour(0xff56bde8));
+        g.setFont(FontOptions(8.0f, Font::bold));
+        g.drawText("RMS", (int)meterX - 38, 168, 22, 10, Justification::centredRight);
         const auto drawChannelMeter = [&g, meterX, meterWidth](const char* label, float y,
-                                                              float peak, float peakHold)
+                                                              float peak, float rms, float peakHold)
         {
             g.setColour(Colour(0xffaab0ca));
             g.setFont(FontOptions(8.0f, Font::bold));
@@ -260,14 +263,17 @@ public:
             g.setColour(peak >= 1.0f ? Colour(0xffe05265) : Colour(0xff55c99a));
             if (fill > 0.0f)
                 g.fillRoundedRectangle(meterX, y, meterWidth * fill, 6.0f, 2.0f);
+            const float rmsX = meterX + meterWidth * jlimit(0.0f, 1.0f, rms);
+            g.setColour(Colour(0xff56bde8));
+            g.drawLine(rmsX, y - 1.0f, rmsX, y + 7.0f, 1.5f);
             if (peakHold > 0.0f) {
                 const float holdX = meterX + meterWidth * jlimit(0.0f, 1.0f, peakHold);
                 g.setColour(Colour(0xfff2efff));
                 g.drawLine(holdX, y - 1.0f, holdX, y + 7.0f, 1.5f);
             }
         };
-        drawChannelMeter("L", leftMeterY, leftPeak, leftPeakHold);
-        drawChannelMeter("R", rightMeterY, rightPeak, rightPeakHold);
+        drawChannelMeter("L", leftMeterY, leftPeak, leftRms, leftPeakHold);
+        drawChannelMeter("R", rightMeterY, rightPeak, rightRms, rightPeakHold);
 
         g.setColour(Colour(0xffaab0ca));
         g.setFont(FontOptions(12.0f, Font::bold));
