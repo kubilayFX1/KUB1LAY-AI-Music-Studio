@@ -141,7 +141,7 @@ int main() {
     check(!validateProject(invalidMasterGain).empty(), "master gain above +12 dB is rejected");
 
     auto legacyMasterGainJson = projectToJson(project);
-    legacyMasterGainJson = legacyMasterGainJson.replace("    \\\"masterGainDb\\\": 0,\\n", "");
+    legacyMasterGainJson = legacyMasterGainJson.replace("    \"masterGainDb\": 0,\n", "");
     Project legacyMasterGainProject;
     check(projectFromJson(legacyMasterGainJson, legacyMasterGainProject, jsonError) &&
           legacyMasterGainProject.masterGainDb == 0.0f,
