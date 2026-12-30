@@ -48,6 +48,8 @@ std::string validateProject(const Project& project) {
         return "Project name must not be empty.";
     if (!std::isfinite(project.tempoBpm) || project.tempoBpm < 20.0 || project.tempoBpm > 300.0)
         return "Tempo must be between 20 and 300 BPM.";
+    if (!std::isfinite(project.masterGainDb) || project.masterGainDb < -60.0f || project.masterGainDb > 12.0f)
+        return "Master gain must be between -60 and 12 dB.";
     if (project.timeSignature.numerator == 0 || project.timeSignature.denominator == 0)
         return "Time signature values must be greater than zero.";
     if (project.ppq == 0)

@@ -124,6 +124,7 @@ int main() {
     mixerPersistenceProject.tracks[0].solo = true;
     mixerPersistenceProject.tracks[0].gainDb = -7.5f;
     mixerPersistenceProject.tracks[0].pan = 0.35f;
+    mixerPersistenceProject.masterGainDb = -3.0f;
     Project mixerRestored;
     check(projectFromJson(projectToJson(mixerPersistenceProject), mixerRestored, jsonError),
           "project with mixer settings loads successfully");
@@ -131,8 +132,20 @@ int main() {
           mixerRestored.tracks[0].muted &&
           mixerRestored.tracks[0].solo &&
           std::abs(mixerRestored.tracks[0].gainDb + 7.5f) < 0.0001f &&
-          std::abs(mixerRestored.tracks[0].pan - 0.35f) < 0.0001f,
-          "mute, solo, gain and pan survive project save/open");
+          std::abs(mixerRestored.tracks[0].pan - 0.35f) < 0.0001f &&
+          std::abs(mixerRestored.masterGainDb + 3.0f) < 0.0001f,
+          "track mixer settings and master gain survive project save/open");
+
+    auto invalidMasterGain = project;
+    invalidMasterGain.masterGainDb = 13.0f;
+    check(!validateProject(invalidMasterGain).empty(), "master gain above +12 dB is rejected");
+
+    auto legacyMasterGainJson = projectToJson(project);
+    legacyMasterGainJson = legacyMasterGainJson.replace("    \\\"masterGainDb\\\": 0,\\n", "");
+    Project legacyMasterGainProject;
+    check(projectFromJson(legacyMasterGainJson, legacyMasterGainProject, jsonError) &&
+          legacyMasterGainProject.masterGainDb == 0.0f,
+          "older project JSON without master gain defaults to 0 dB");
 
     // Bus routing model: only Bus tracks can receive routes, and the graph must be acyclic.
     auto routedProject = project;
@@ -243,6 +256,18 @@ int main() {
             gainedPeak = std::max(gainedPeak, std::abs(gainedRender.getSample(ch, i)));
     check(gainedPeak > peak * 1.8f && gainedPeak < peak * 2.2f,
           "track gain applies the expected decibel amplitude multiplier");
+
+    auto masterQuietProject = project;
+    masterQuietProject.masterGainDb = -6.0f;
+    juce::AudioBuffer<float> masterQuietRender;
+    check(kubilay::audio::renderProject(masterQuietProject, 8000.0, masterQuietRender, audioError),
+          "master gain project renders successfully");
+    float masterQuietPeak = 0.0f;
+    for (int ch = 0; ch < masterQuietRender.getNumChannels(); ++ch)
+        for (int i = 0; i < masterQuietRender.getNumSamples(); ++i)
+            masterQuietPeak = std::max(masterQuietPeak, std::abs(masterQuietRender.getSample(ch, i)));
+    check(masterQuietPeak > peak * 0.49f && masterQuietPeak < peak * 0.52f,
+          "master -6 dB applies the expected amplitude multiplier to the complete mix");
 
     auto soloProject = project;
     Track secondTrack = melody;

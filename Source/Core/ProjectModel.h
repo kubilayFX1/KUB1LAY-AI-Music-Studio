@@ -67,6 +67,7 @@ struct Project {
     std::string id;
     std::string name = "Untitled Project";
     double tempoBpm = 100.0;
+    float masterGainDb = 0.0f;
     TimeSignature timeSignature{};
     std::uint32_t ppq = defaultPpq;
     std::vector<Track> tracks;

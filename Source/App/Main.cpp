@@ -49,6 +49,8 @@ public:
         addAndMakeVisible(outputBusLabel);
         addAndMakeVisible(outputBusSelector);
         addAndMakeVisible(addBusButton);
+        addAndMakeVisible(masterGainLabel);
+        addAndMakeVisible(masterGainSlider);
 
         arrangementButton.setButtonText("ARRANGEMENT");
         pianoRollButton.setButtonText("PIANO ROLL");
@@ -64,6 +66,17 @@ public:
         stopButton.setButtonText("STOP");
         scanSamplesButton.setButtonText("SCAN SAMPLES");
         addBusButton.setButtonText("+ BUS");
+        masterGainLabel.setText("MASTER", dontSendNotification);
+        masterGainLabel.setColour(Label::textColourId, Colour(0xffaab0ca));
+        masterGainLabel.setFont(FontOptions(10.0f, Font::bold));
+        masterGainSlider.setRange(-60.0, 12.0, 0.1);
+        masterGainSlider.setValue(project.masterGainDb, dontSendNotification);
+        masterGainSlider.setTextBoxStyle(Slider::TextBoxLeft, false, 48, 22);
+        masterGainSlider.setNumDecimalPlacesToDisplay(1);
+        masterGainSlider.setTextValueSuffix(" dB");
+        masterGainSlider.onValueChange = [this] {
+            project.masterGainDb = (float)masterGainSlider.getValue();
+        };
         outputBusLabel.setText("OUTPUT", dontSendNotification);
         outputBusLabel.setColour(Label::textColourId, Colour(0xffaab0ca));
         outputBusLabel.setFont(FontOptions(10.0f, Font::bold));
@@ -350,7 +363,9 @@ public:
         gainSlider.setBounds(330, 142, 190, 24);
         panSlider.setBounds(530, 142, 150, 24);
         outputBusLabel.setBounds(690, 142, 52, 24);
-        outputBusSelector.setBounds(744, 142, 220, 24);
+        outputBusSelector.setBounds(744, 142, 190, 24);
+        masterGainLabel.setBounds(942, 142, 58, 24);
+        masterGainSlider.setBounds(998, 142, 158, 24);
         tempoLabel.setBounds(getWidth() - 430, 29, 42, 24);
         tempoSlider.setBounds(getWidth() - 390, 24, 190, 30);
     }
@@ -589,6 +604,7 @@ private:
                 selectedNoteIndex = -1;
                 refreshTrackSelector();
                 tempoSlider.setValue(project.tempoBpm, dontSendNotification);
+                masterGainSlider.setValue(project.masterGainDb, dontSendNotification);
                 showStatus(referenceFile.existsAsFile()
                     ? "Opened project and restored audio: " + file.getFileName()
                     : "Opened: " + file.getFileName());
@@ -616,6 +632,7 @@ private:
                 selectedNoteIndex = -1;
                 refreshTrackSelector();
                 tempoSlider.setValue(project.tempoBpm, dontSendNotification);
+                masterGainSlider.setValue(project.masterGainDb, dontSendNotification);
                 showStatus("Imported MIDI: " + file.getFileName());
                 repaint();
             });
@@ -957,9 +974,9 @@ private:
     TextButton arrangementButton, pianoRollButton, addTrackButton, addNoteButton;
     TextButton saveButton, openButton, importMidiButton, exportMidiButton, exportWavButton, importReferenceButton, scanSamplesButton;
     TextButton playButton, stopButton, muteTrackButton, soloTrackButton, addBusButton;
-    Label outputBusLabel;
+    Label outputBusLabel, masterGainLabel;
     ComboBox outputBusSelector;
-    Slider gainSlider, panSlider;
+    Slider gainSlider, panSlider, masterGainSlider;
     ThreadPool importJobs{1};
     AudioBuffer<float> referenceAudio;
     kubilay::audio::AudioPlaybackBuffer playbackBuffer;

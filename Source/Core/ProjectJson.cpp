@@ -216,6 +216,7 @@ juce::String projectToJson(const Project& project) {
     set(root, "id", stringArray(project.id));
     set(root, "name", stringArray(project.name));
     set(root, "tempoBpm", juce::var(project.tempoBpm));
+    set(root, "masterGainDb", juce::var(static_cast<double>(project.masterGainDb)));
     auto meter = object();
     set(meter, "numerator", juce::var(static_cast<int>(project.timeSignature.numerator)));
     set(meter, "denominator", juce::var(static_cast<int>(project.timeSignature.denominator)));
@@ -264,6 +265,14 @@ bool projectFromJson(const juce::String& json, Project& destination, std::string
 
     candidate.schemaVersion = static_cast<std::uint32_t>(schema);
     candidate.tempoBpm = tempo;
+    juce::var masterGainField;
+    if (hasObjectProperty(root, "masterGainDb", masterGainField)) {
+        if (!(masterGainField.isInt() || masterGainField.isInt64() || masterGainField.isDouble())) {
+            error = "Project master gain has an invalid field type.";
+            return false;
+        }
+        candidate.masterGainDb = static_cast<float>(masterGainField);
+    } // Older projects default to unity master gain (0 dB).
     if (ppq < 0 || numerator < 0 || denominator < 0 || numerator > 65535 || denominator > 65535) {
         error = "Project JSON contains negative PPQ or time-signature values.";
         return false;

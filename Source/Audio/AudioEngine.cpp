@@ -301,6 +301,8 @@ bool renderProject(const core::Project& project, double sampleRate,
             destination.addSample(1, frame, source.getSample(1, frame) * pathRightGain);
         }
     }
+    const float masterGain = juce::Decibels::decibelsToGain(project.masterGainDb);
+    destination.applyGain(masterGain);
     return true;
 }
 
