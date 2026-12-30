@@ -1,3 +1,4 @@
+#include "../Source/Analysis/AudioAnalysis.h"
 #include "../Source/IO/AudioFileIO.h"
 #include "../Source/IO/ProjectAssetIO.h"
 #include "../Source/Core/ProjectModel.h"
@@ -1017,6 +1018,45 @@ int main() {
     check(!samplePlayer.isLoaded(), "sample player releases decoded audio data");
 
     sampleFolder.deleteRecursively();
+
+
+    // Reference-analysis input preparation: stable mono fold-down for offline analyzers.
+    {
+        using kubilay::analysis::MonoAnalysisBuffer;
+        using kubilay::analysis::prepareMonoAnalysisBuffer;
+        MonoAnalysisBuffer prepared;
+        std::string analysisError;
+        const float left[] = {0.25f, -0.5f, 0.75f, -1.0f};
+        const float right[] = {0.25f, -0.5f, 0.75f, -1.0f};
+        const float* inPhase[] = {left, right};
+        check(prepareMonoAnalysisBuffer(inPhase, 2, 4, 44100.0, prepared, analysisError),
+              "reference analysis accepts valid stereo input");
+        check(prepared.samples.size() == 4 &&
+              std::abs(prepared.samples[0] - 0.25f) < 0.0001f &&
+              std::abs(prepared.samples[3] + 1.0f) < 0.0001f &&
+              prepared.sampleRate == 44100.0 && prepared.sourceChannelCount == 2,
+              "in-phase stereo is averaged without changing level or sample rate");
+
+        const float antiLeft[] = {0.4f, -0.2f, 0.8f, -0.6f};
+        const float antiRight[] = {-0.4f, 0.2f, -0.8f, 0.6f};
+        const float* antiPhase[] = {antiLeft, antiRight};
+        check(prepareMonoAnalysisBuffer(antiPhase, 2, 4, 48000.0, prepared, analysisError),
+              "reference analysis accepts anti-phase stereo input");
+        check(std::abs(prepared.samples[0] - 0.4f) < 0.0001f &&
+              std::abs(prepared.samples[2] - 0.8f) < 0.0001f,
+              "anti-phase fold-down falls back to the strongest channel instead of cancelling");
+
+        const auto preserved = prepared.samples;
+        const float invalidSamples[] = {0.1f, std::numeric_limits<float>::quiet_NaN()};
+        const float* invalidInput[] = {invalidSamples};
+        check(!prepareMonoAnalysisBuffer(invalidInput, 1, 2, 44100.0, prepared, analysisError) &&
+              prepared.samples == preserved,
+              "non-finite audio is rejected without modifying the previous analysis buffer");
+        check(!prepareMonoAnalysisBuffer(nullptr, 2, 4, 44100.0, prepared, analysisError),
+              "null channel array is rejected");
+        check(!prepareMonoAnalysisBuffer(inPhase, 2, 4, 0.0, prepared, analysisError),
+              "invalid sample rate is rejected");
+    }
 
     if (failures != 0) {
         std::cerr << failures << " project model test(s) failed.\n";
