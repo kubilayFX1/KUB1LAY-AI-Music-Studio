@@ -484,6 +484,20 @@ int main() {
     check(std::abs(stereoRmsBuffer.getChannelRmsLevel(0) - 0.5f) < 0.0001f &&
           std::abs(stereoRmsBuffer.getChannelRmsLevel(1) - 0.25f) < 0.0001f,
           "left and right RMS readings remain independent for asymmetric stereo audio");
+    check(std::abs(stereoRmsBuffer.getChannelRmsHoldLevel(0) - 0.5f) < 0.0001f &&
+          std::abs(stereoRmsBuffer.getChannelRmsHoldLevel(1) - 0.25f) < 0.0001f,
+          "left and right RMS hold meters retain independent maximum block levels");
+    stereoRmsBuffer.process(stereoRmsOutput, 0, 4);
+    check(stereoRmsBuffer.getChannelRmsLevel(0) == 0.0f &&
+          std::abs(stereoRmsBuffer.getChannelRmsHoldLevel(0) - 0.5f) < 0.0001f,
+          "RMS hold remains visible after the live RMS level returns to silence");
+    stereoRmsBuffer.resetPeakHoldAndClipping();
+    check(std::abs(stereoRmsBuffer.getChannelRmsHoldLevel(0) - 0.5f) < 0.0001f,
+          "RMS hold reset is deferred until the audio callback");
+    stereoRmsBuffer.process(stereoRmsOutput, 0, 4);
+    check(stereoRmsBuffer.getChannelRmsHoldLevel(0) == 0.0f &&
+          stereoRmsBuffer.getChannelRmsHoldLevel(1) == 0.0f,
+          "audio callback clears both channel RMS holds on manual meter reset");
 
     // Peak hold and clipping latch are published without callback-side allocation.
     juce::AudioBuffer<float> clippingSource(2, 4);
@@ -518,7 +532,9 @@ int main() {
     check(!clippingBuffer.hasClipped() && !clippingBuffer.hasChannelClipped(0) &&
           !clippingBuffer.hasChannelClipped(1) && clippingBuffer.getPeakHoldLevel() == 0.0f &&
           clippingBuffer.getChannelPeakHoldLevel(0) == 0.0f &&
-          clippingBuffer.getChannelPeakHoldLevel(1) == 0.0f,
+          clippingBuffer.getChannelPeakHoldLevel(1) == 0.0f &&
+          clippingBuffer.getChannelRmsHoldLevel(0) == 0.0f &&
+          clippingBuffer.getChannelRmsHoldLevel(1) == 0.0f,
           "audio callback applies manual reset to master and per-channel peak holds");
     clippingBuffer.start();
     clippingBuffer.process(clippingOutput, 0, 2);

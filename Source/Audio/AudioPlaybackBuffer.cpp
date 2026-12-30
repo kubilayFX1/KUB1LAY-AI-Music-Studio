@@ -25,6 +25,8 @@ bool AudioPlaybackBuffer::prepare(const juce::AudioBuffer<float>& source) noexce
         level.store(0.0f, std::memory_order_release);
     for (auto& level : publishedChannelRms)
         level.store(0.0f, std::memory_order_release);
+    for (auto& level : publishedChannelRmsHold)
+        level.store(0.0f, std::memory_order_release);
     publishedClipping.store(false, std::memory_order_release);
     for (auto& clipped : publishedChannelClipping)
         clipped.store(false, std::memory_order_release);
@@ -104,6 +106,8 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
         publishedPeakHold.store(0.0f, std::memory_order_release);
         for (auto& level : publishedChannelPeakHold)
             level.store(0.0f, std::memory_order_release);
+        for (auto& level : publishedChannelRmsHold)
+            level.store(0.0f, std::memory_order_release);
         publishedClipping.store(false, std::memory_order_release);
         for (auto& clipped : publishedChannelClipping)
             clipped.store(false, std::memory_order_release);
@@ -111,6 +115,8 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
     if (meterResetRequested.exchange(false, std::memory_order_acq_rel)) {
         publishedPeakHold.store(0.0f, std::memory_order_release);
         for (auto& level : publishedChannelPeakHold)
+            level.store(0.0f, std::memory_order_release);
+        for (auto& level : publishedChannelRmsHold)
             level.store(0.0f, std::memory_order_release);
         publishedClipping.store(false, std::memory_order_release);
         for (auto& clipped : publishedChannelClipping)
@@ -185,6 +191,10 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
         const float channelRms = channelSampleCounts[channel] > 0
             ? static_cast<float>(std::sqrt(channelSumSquares[channel] / channelSampleCounts[channel])) : 0.0f;
         publishedChannelRms[(size_t)channel].store(channelRms, std::memory_order_release);
+        const float previousRmsHold =
+            publishedChannelRmsHold[(size_t)channel].load(std::memory_order_relaxed);
+        if (channelRms > previousRmsHold)
+            publishedChannelRmsHold[(size_t)channel].store(channelRms, std::memory_order_release);
         if (channelPeaks[channel] >= 1.0f)
             publishedChannelClipping[(size_t)channel].store(true, std::memory_order_release);
     }

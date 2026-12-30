@@ -42,6 +42,11 @@ public:
         return channel >= 0 && channel < 2
             ? publishedChannelRms[(size_t)channel].load(std::memory_order_acquire) : 0.0f;
     }
+    float getChannelRmsHoldLevel(int channel) const noexcept
+    {
+        return channel >= 0 && channel < 2
+            ? publishedChannelRmsHold[(size_t)channel].load(std::memory_order_acquire) : 0.0f;
+    }
     bool hasClipped() const noexcept { return publishedClipping.load(std::memory_order_acquire); }
     bool hasChannelClipped(int channel) const noexcept
     {
@@ -66,6 +71,7 @@ private:
     std::array<std::atomic<float>, 2> publishedChannelPeak{{0.0f, 0.0f}};
     std::array<std::atomic<float>, 2> publishedChannelPeakHold{{0.0f, 0.0f}};
     std::array<std::atomic<float>, 2> publishedChannelRms{{0.0f, 0.0f}};
+    std::array<std::atomic<float>, 2> publishedChannelRmsHold{{0.0f, 0.0f}};
     std::atomic<bool> publishedClipping{false};
     std::array<std::atomic<bool>, 2> publishedChannelClipping{{false, false}};
     bool playing = false; // Audio-thread owned.

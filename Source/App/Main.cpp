@@ -230,6 +230,8 @@ public:
         const float rightPeakHold = playbackBuffer.getChannelPeakHoldLevel(1);
         const float leftRms = playbackBuffer.getChannelRmsLevel(0);
         const float rightRms = playbackBuffer.getChannelRmsLevel(1);
+        const float leftRmsHold = playbackBuffer.getChannelRmsHoldLevel(0);
+        const float rightRmsHold = playbackBuffer.getChannelRmsHoldLevel(1);
         const bool leftClipping = playbackBuffer.hasChannelClipped(0);
         const bool rightClipping = playbackBuffer.hasChannelClipped(1);
         const float meterWidth = 180.0f;
@@ -265,13 +267,16 @@ public:
         const float rightPeakHoldDb = toMeterDb(rightPeakHold);
         const float leftRmsDb = toMeterDb(leftRms);
         const float rightRmsDb = toMeterDb(rightRms);
+        const float leftRmsHoldDb = toMeterDb(leftRmsHold);
+        const float rightRmsHoldDb = toMeterDb(rightRmsHold);
         const String meterReadout = "M PK " + String(peakDb, 1) + " HOLD " +
             String(peakHoldDb, 1) + "  L PK/H " + String(leftPeakDb, 1) + "/" +
             String(leftPeakHoldDb, 1) + " R PK/H " + String(rightPeakDb, 1) + "/" +
-            String(rightPeakHoldDb, 1) + "  RMS " +
-            String(leftRmsDb, 1) + "/" + String(rightRmsDb, 1) + " dB";
-        g.setFont(FontOptions(7.0f, Font::bold));
-        g.drawText(meterReadout, (int)meterX - 430, 168, 425, 16, Justification::right);
+            String(rightPeakHoldDb, 1) + "  RMS/H " +
+            String(leftRmsDb, 1) + "/" + String(leftRmsHoldDb, 1) + "  " +
+            String(rightRmsDb, 1) + "/" + String(rightRmsHoldDb, 1) + " dB";
+        g.setFont(FontOptions(6.5f, Font::bold));
+        g.drawText(meterReadout, (int)meterX - 565, 168, 560, 16, Justification::right);
         if (masterClipping) {
             g.setColour(Colour(0xffe05265));
             g.drawText("CLIP", (int)meterX + 128, 168, 48, 16, Justification::right);
@@ -280,7 +285,8 @@ public:
         g.setFont(FontOptions(8.0f, Font::bold));
         g.drawText("RMS", (int)meterX - 38, 168, 22, 10, Justification::centredRight);
         const auto drawChannelMeter = [&g, meterX, meterWidth](const char* label, float y,
-                                                              float peak, float rms, float peakHold)
+                                                              float peak, float rms, float peakHold,
+                                                              float rmsHold)
         {
             g.setColour(Colour(0xffaab0ca));
             g.setFont(FontOptions(8.0f, Font::bold));
@@ -335,9 +341,14 @@ public:
                 g.setColour(Colour(0xfff2efff));
                 g.drawLine(holdX, y - 1.0f, holdX, y + 7.0f, 1.5f);
             }
+            if (rmsHold > 0.0f) {
+                const float rmsHoldX = meterX + meterWidth * levelToMeterPosition(rmsHold);
+                g.setColour(Colour(0xffb58cff));
+                g.drawLine(rmsHoldX, y, rmsHoldX, y + 6.0f, 1.0f);
+            }
         };
-        drawChannelMeter("L", leftMeterY, leftPeak, leftRms, leftPeakHold);
-        drawChannelMeter("R", rightMeterY, rightPeak, rightRms, rightPeakHold);
+        drawChannelMeter("L", leftMeterY, leftPeak, leftRms, leftPeakHold, leftRmsHold);
+        drawChannelMeter("R", rightMeterY, rightPeak, rightRms, rightPeakHold, rightRmsHold);
         if (leftClipping || rightClipping) {
             g.setColour(Colour(0xffe05265));
             g.setFont(FontOptions(8.0f, Font::bold));
