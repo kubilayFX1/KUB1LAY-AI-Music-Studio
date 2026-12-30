@@ -484,6 +484,8 @@ int main() {
     check(std::abs(stereoRmsBuffer.getChannelRmsLevel(0) - 0.5f) < 0.0001f &&
           std::abs(stereoRmsBuffer.getChannelRmsLevel(1) - 0.25f) < 0.0001f,
           "left and right RMS readings remain independent for asymmetric stereo audio");
+    check(std::abs(stereoRmsBuffer.getStereoCorrelation() - 1.0f) < 0.0001f,
+          "stereo correlation reports +1 for in-phase channels");
     check(std::abs(stereoRmsBuffer.getStereoBalance() + (1.0f / 3.0f)) < 0.0001f,
           "stereo balance reports a leftward offset from asymmetric channel RMS levels");
     check(std::abs(playbackBuffer.getStereoBalance()) < 0.0001f,
@@ -501,8 +503,22 @@ int main() {
     check(rightOnlyBalanceBuffer.prepare(rightOnlySource), "right-only balance test audio prepares");
     rightOnlyBalanceBuffer.start();
     rightOnlyBalanceBuffer.process(stereoRmsOutput, 0, 4);
+    check(std::abs(rightOnlyBalanceBuffer.getStereoCorrelation()) < 0.0001f,
+          "stereo correlation reports zero when one channel is silent");
     check(std::abs(rightOnlyBalanceBuffer.getStereoBalance() - 1.0f) < 0.0001f,
           "stereo balance reports hard right for right-only audio");
+
+    juce::AudioBuffer<float> antiPhaseSource(2, 4);
+    for (int i = 0; i < 4; ++i) {
+        antiPhaseSource.setSample(0, i, (i % 2 == 0) ? 0.5f : -0.5f);
+        antiPhaseSource.setSample(1, i, (i % 2 == 0) ? -0.5f : 0.5f);
+    }
+    kubilay::audio::AudioPlaybackBuffer antiPhaseBuffer;
+    check(antiPhaseBuffer.prepare(antiPhaseSource), "anti-phase stereo test audio prepares");
+    antiPhaseBuffer.start();
+    antiPhaseBuffer.process(stereoRmsOutput, 0, 4);
+    check(std::abs(antiPhaseBuffer.getStereoCorrelation() + 1.0f) < 0.0001f,
+          "stereo correlation reports -1 for fully out-of-phase channels");
     const float expectedMasterRms = std::sqrt((0.5f * 0.5f + 0.25f * 0.25f) / 2.0f);
     check(std::abs(stereoRmsBuffer.getRmsLevel() - expectedMasterRms) < 0.0001f &&
           std::abs(stereoRmsBuffer.getRmsHoldLevel() - expectedMasterRms) < 0.0001f,

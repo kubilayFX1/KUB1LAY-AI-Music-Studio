@@ -19,6 +19,7 @@ bool AudioPlaybackBuffer::prepare(const juce::AudioBuffer<float>& source) noexce
     publishedPeak.store(0.0f, std::memory_order_release);
     publishedRms.store(0.0f, std::memory_order_release);
     publishedRmsHold.store(0.0f, std::memory_order_release);
+    publishedStereoCorrelation.store(0.0f, std::memory_order_release);
     publishedPeakHold.store(0.0f, std::memory_order_release);
     for (auto& level : publishedChannelPeak)
         level.store(0.0f, std::memory_order_release);
@@ -130,6 +131,7 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
         publishedPlaying.store(false, std::memory_order_release);
         publishedPeak.store(0.0f, std::memory_order_release);
         publishedRms.store(0.0f, std::memory_order_release);
+        publishedStereoCorrelation.store(0.0f, std::memory_order_release);
         for (auto& level : publishedChannelPeak)
             level.store(0.0f, std::memory_order_release);
         for (auto& level : publishedChannelRms)
@@ -181,6 +183,27 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
             ++sampleCount;
         }
     }
+    float stereoCorrelation = 0.0f;
+    if (output.getNumChannels() >= 2) {
+        double crossSum = 0.0;
+        double leftSquares = 0.0;
+        double rightSquares = 0.0;
+        const auto* leftSamples = output.getReadPointer(0, startSample);
+        const auto* rightSamples = output.getReadPointer(1, startSample);
+        for (int i = 0; i < count; ++i) {
+            const float left = leftSamples[i];
+            const float right = rightSamples[i];
+            if (!std::isfinite(left) || !std::isfinite(right))
+                continue;
+            crossSum += static_cast<double>(left) * right;
+            leftSquares += static_cast<double>(left) * left;
+            rightSquares += static_cast<double>(right) * right;
+        }
+        const double denominator = std::sqrt(leftSquares * rightSquares);
+        if (denominator > 1.0e-12)
+            stereoCorrelation = static_cast<float>(juce::jlimit(-1.0, 1.0, crossSum / denominator));
+    }
+    publishedStereoCorrelation.store(stereoCorrelation, std::memory_order_release);
     publishedPeak.store(peak, std::memory_order_release);
     const float previousPeakHold = publishedPeakHold.load(std::memory_order_relaxed);
     if (peak > previousPeakHold)
