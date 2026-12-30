@@ -325,8 +325,8 @@ int main() {
     for (int ch = 0; ch < busRender.getNumChannels(); ++ch)
         for (int i = 0; i < busRender.getNumSamples(); ++i)
             busPeak = std::max(busPeak, std::abs(busRender.getSample(ch, i)));
-    check(busPeak > peak * 0.98f && busPeak < peak * 1.02f,
-          "Bus gain and center pan are applied to routed track audio");
+    check(busPeak > peak * 1.35f && busPeak < peak * 1.50f,
+          "Bus +6 dB gain with center pan applies the expected net +3 dB level");
 
     auto mutedBusProject = busRenderProject;
     mutedBusProject.tracks[1].muted = true;
