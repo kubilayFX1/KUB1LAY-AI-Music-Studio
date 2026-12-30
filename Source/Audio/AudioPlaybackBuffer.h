@@ -49,6 +49,8 @@ public:
     float getMonoCompatibilityRms() const noexcept { return publishedMonoCompatibilityRms.load(std::memory_order_acquire); }
     // 0 is mono/center-only; 1 is fully side-dominant (anti-phase).
     float getStereoWidth() const noexcept { return publishedStereoWidth.load(std::memory_order_acquire); }
+    float getStereoMidRms() const noexcept { return publishedStereoMidRms.load(std::memory_order_acquire); }
+    float getStereoSideRms() const noexcept { return publishedStereoSideRms.load(std::memory_order_acquire); }
     float getStereoBalance() const noexcept
     {
         const float left = getChannelRmsLevel(0);
@@ -88,6 +90,8 @@ private:
     std::atomic<float> publishedStereoCorrelation{0.0f};
     std::atomic<float> publishedMonoCompatibilityRms{0.0f};
     std::atomic<float> publishedStereoWidth{0.0f};
+    std::atomic<float> publishedStereoMidRms{0.0f};
+    std::atomic<float> publishedStereoSideRms{0.0f};
     std::atomic<float> publishedPeakHold{0.0f};
     std::array<std::atomic<float>, 2> publishedChannelPeak{{0.0f, 0.0f}};
     std::array<std::atomic<float>, 2> publishedChannelPeakHold{{0.0f, 0.0f}};

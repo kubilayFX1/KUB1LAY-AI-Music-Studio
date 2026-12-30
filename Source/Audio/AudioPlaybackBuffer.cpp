@@ -22,6 +22,8 @@ bool AudioPlaybackBuffer::prepare(const juce::AudioBuffer<float>& source) noexce
     publishedStereoCorrelation.store(0.0f, std::memory_order_release);
     publishedMonoCompatibilityRms.store(0.0f, std::memory_order_release);
     publishedStereoWidth.store(0.0f, std::memory_order_release);
+    publishedStereoMidRms.store(0.0f, std::memory_order_release);
+    publishedStereoSideRms.store(0.0f, std::memory_order_release);
     publishedPeakHold.store(0.0f, std::memory_order_release);
     for (auto& level : publishedChannelPeak)
         level.store(0.0f, std::memory_order_release);
@@ -136,6 +138,8 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
         publishedStereoCorrelation.store(0.0f, std::memory_order_release);
         publishedMonoCompatibilityRms.store(0.0f, std::memory_order_release);
         publishedStereoWidth.store(0.0f, std::memory_order_release);
+        publishedStereoMidRms.store(0.0f, std::memory_order_release);
+        publishedStereoSideRms.store(0.0f, std::memory_order_release);
         for (auto& level : publishedChannelPeak)
             level.store(0.0f, std::memory_order_release);
         for (auto& level : publishedChannelRms)
@@ -257,6 +261,8 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
     const double widthTotal = midRms + sideRms;
     const float stereoWidth = widthTotal > 1.0e-12
         ? static_cast<float>(juce::jlimit(0.0, 1.0, sideRms / widthTotal)) : 0.0f;
+    publishedStereoMidRms.store(static_cast<float>(midRms), std::memory_order_release);
+    publishedStereoSideRms.store(static_cast<float>(sideRms), std::memory_order_release);
     publishedStereoWidth.store(stereoWidth, std::memory_order_release);
     publishedStereoCorrelation.store(stereoCorrelation, std::memory_order_release);
     publishedPeak.store(peak, std::memory_order_release);
