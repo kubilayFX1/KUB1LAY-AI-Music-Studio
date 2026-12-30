@@ -1165,6 +1165,50 @@ int main() {
               std::abs(estimate.bpm - 120.0) < 0.01,
               "tempo estimator compensates for a missed beat using interval multiples");
 
+        // Validate common musical tempos across a broad operating range.
+        const double referenceTempos[] = {60.0, 90.0, 120.0, 140.0, 160.0};
+        for (const double referenceBpm : referenceTempos) {
+            std::vector<OnsetEvent> tempoFixture;
+            const double beatSeconds = 60.0 / referenceBpm;
+            for (std::size_t i = 0; i < 13; ++i) {
+                OnsetEvent event;
+                event.frameIndex = i;
+                event.startSample = i * 1000;
+                event.timeSeconds = static_cast<double>(i) * beatSeconds;
+                event.strength = 1.0f;
+                tempoFixture.push_back(event);
+            }
+            TempoEstimate rangeEstimate;
+            const bool estimated = estimateTempo(tempoFixture, 40.0, 200.0,
+                                                 rangeEstimate, tempoError);
+            check(estimated && std::abs(rangeEstimate.bpm - referenceBpm) < 0.05,
+                  "tempo estimator accurately resolves a common BPM across the supported range");
+            check(estimated && rangeEstimate.confidence > 0.99f &&
+                  rangeEstimate.intervalCount == 12,
+                  "stable tempo fixtures produce high confidence and complete interval counts");
+        }
+
+        // Small alternating timing deviations simulate real onset jitter.
+        std::vector<OnsetEvent> jitteredOnsets;
+        for (std::size_t i = 0; i < 17; ++i) {
+            OnsetEvent event;
+            event.frameIndex = i;
+            event.startSample = i * 1000;
+            event.timeSeconds = static_cast<double>(i) * 0.5 + (i % 2 == 0 ? 0.0 : 0.004);
+            event.strength = 1.0f;
+            jitteredOnsets.push_back(event);
+        }
+        check(estimateTempo(jitteredOnsets, 40.0, 200.0, estimate, tempoError) &&
+              std::abs(estimate.bpm - 120.0) < 3.0 &&
+              estimate.confidence > 0.95f,
+              "tempo estimate remains stable under small alternating onset timing jitter");
+
+        // The requested BPM window must constrain candidate selection.
+        check(estimateTempo(onsets, 100.0, 180.0, estimate, tempoError) &&
+              estimate.bpm >= 100.0 && estimate.bpm <= 180.0 &&
+              std::abs(estimate.bpm - 120.0) < 0.01,
+              "tempo estimator respects a narrowed BPM search window");
+
         const auto previousBpm = estimate.bpm;
         auto invalidOnsets = onsets;
         invalidOnsets[3].timeSeconds = invalidOnsets[2].timeSeconds;
