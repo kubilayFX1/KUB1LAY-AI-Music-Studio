@@ -118,6 +118,22 @@ int main() {
           "unsupported schema version is rejected");
 
 
+    // Mixer state must survive project save/open, not just remain in the live UI.
+    auto mixerPersistenceProject = project;
+    mixerPersistenceProject.tracks[0].muted = true;
+    mixerPersistenceProject.tracks[0].solo = true;
+    mixerPersistenceProject.tracks[0].gainDb = -7.5f;
+    mixerPersistenceProject.tracks[0].pan = 0.35f;
+    Project mixerRestored;
+    check(projectFromJson(projectToJson(mixerPersistenceProject), mixerRestored, jsonError),
+          "project with mixer settings loads successfully");
+    check(mixerRestored.tracks.size() == 1 &&
+          mixerRestored.tracks[0].muted &&
+          mixerRestored.tracks[0].solo &&
+          std::abs(mixerRestored.tracks[0].gainDb + 7.5f) < 0.0001f &&
+          std::abs(mixerRestored.tracks[0].pan - 0.35f) < 0.0001f,
+          "mute, solo, gain and pan survive project save/open");
+
     // Standard MIDI File round-trip for tempo, track identity and note events.
     juce::MemoryBlock midiBytes;
     std::string midiError;
@@ -175,6 +191,44 @@ int main() {
     for (int i = 0; i < leftRender.getNumSamples(); ++i)
         rightPeak = std::max(rightPeak, std::abs(leftRender.getSample(1, i)));
     check(rightPeak < 0.000001f, "hard-left pan removes signal from right channel");
+
+    auto gainedProject = project;
+    gainedProject.tracks[0].gainDb = 6.0f;
+    juce::AudioBuffer<float> gainedRender;
+    check(kubilay::audio::renderProject(gainedProject, 8000.0, gainedRender, audioError),
+          "positive track gain project renders");
+    float gainedPeak = 0.0f;
+    for (int ch = 0; ch < gainedRender.getNumChannels(); ++ch)
+        for (int i = 0; i < gainedRender.getNumSamples(); ++i)
+            gainedPeak = std::max(gainedPeak, std::abs(gainedRender.getSample(ch, i)));
+    check(gainedPeak > peak * 1.8f && gainedPeak < peak * 2.2f,
+          "track gain applies the expected decibel amplitude multiplier");
+
+    auto soloProject = project;
+    Track secondTrack = melody;
+    secondTrack.id = "track-2";
+    secondTrack.name = "SECOND";
+    secondTrack.clips[0].id = "clip-2";
+    secondTrack.clips[0].notes[0].noteNumber = 48;
+    soloProject.tracks.push_back(secondTrack);
+    soloProject.tracks[0].solo = true;
+    juce::AudioBuffer<float> soloRender;
+    check(kubilay::audio::renderProject(soloProject, 8000.0, soloRender, audioError),
+          "solo project renders");
+    auto expectedSoloProject = project;
+    juce::AudioBuffer<float> expectedSoloRender;
+    check(kubilay::audio::renderProject(expectedSoloProject, 8000.0, expectedSoloRender, audioError),
+          "reference single-track solo render succeeds");
+    bool soloMatches = soloRender.getNumSamples() == expectedSoloRender.getNumSamples();
+    if (soloMatches) {
+        for (int ch = 0; ch < 2 && soloMatches; ++ch)
+            for (int i = 0; i < soloRender.getNumSamples(); ++i)
+                if (std::abs(soloRender.getSample(ch, i) - expectedSoloRender.getSample(ch, i)) > 0.00001f) {
+                    soloMatches = false;
+                    break;
+                }
+    }
+    check(soloMatches, "solo excludes every non-solo track from the rendered mix");
 
     // Real-time playback buffer: preparation copies samples off the callback,
     // while processing copies prepared data without decoding or allocating.
