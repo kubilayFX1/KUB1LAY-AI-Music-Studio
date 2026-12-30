@@ -1058,6 +1058,48 @@ int main() {
               "invalid sample rate is rejected");
     }
 
+
+    // Fixed-size overlapping frames provide stable time-domain features for later tempo/key analysis.
+    {
+        using namespace kubilay::analysis;
+        MonoAnalysisBuffer source;
+        source.sampleRate = 8.0 * 1000.0;
+        source.samples = {1.0f, -1.0f, 1.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                          0.5f, 0.5f, 0.5f, 0.5f, 0.0f, 0.0f};
+        std::vector<AnalysisFrame> frames;
+        std::string frameError;
+        check(buildAnalysisFrames(source, 4, 2, frames, frameError),
+              "analysis frame builder accepts valid overlapping windows");
+        check(frames.size() == 6, "analysis frame count follows complete-window and hop-size rules");
+        if (frames.size() == 6) {
+            check(frames[0].startSample == 0 && frames[1].startSample == 2 &&
+                  frames[5].startSample == 10,
+                  "analysis frames use deterministic hop offsets");
+            check(std::abs(frames[0].rms - 1.0f) < 0.0001f &&
+                  std::abs(frames[0].peak - 1.0f) < 0.0001f &&
+                  std::abs(frames[0].zeroCrossingRate - 1.0f) < 0.0001f,
+                  "analysis frame calculates RMS, peak and zero-crossing rate");
+            check(std::abs(frames[1].startTimeSeconds - 0.00025) < 1.0e-9,
+                  "analysis frame timestamps derive from source sample rate");
+            check(frames[4].zeroCrossingRate == 0.0f,
+                  "constant positive frame has zero zero-crossing rate");
+        }
+
+        const auto previousFrames = frames;
+        check(!buildAnalysisFrames(source, 0, 2, frames, frameError) &&
+              frames.size() == previousFrames.size() &&
+              frames[0].startSample == previousFrames[0].startSample,
+              "invalid analysis window leaves prior frame results unchanged");
+        check(!buildAnalysisFrames(source, 4, 0, frames, frameError),
+              "zero hop size is rejected");
+        check(!buildAnalysisFrames(source, 20, 2, frames, frameError),
+              "window larger than source is rejected");
+        source.samples[3] = std::numeric_limits<float>::infinity();
+        check(!buildAnalysisFrames(source, 4, 2, frames, frameError) &&
+              frames.size() == previousFrames.size(),
+              "non-finite source samples are rejected without replacing frame results");
+    }
+
     if (failures != 0) {
         std::cerr << failures << " project model test(s) failed.\n";
         return 1;

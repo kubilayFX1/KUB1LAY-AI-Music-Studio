@@ -68,4 +68,60 @@ bool prepareMonoAnalysisBuffer(const float* const* channelData,
     return true;
 }
 
+
+bool buildAnalysisFrames(const MonoAnalysisBuffer& source,
+                         std::size_t windowSize,
+                         std::size_t hopSize,
+                         std::vector<AnalysisFrame>& destination,
+                         std::string& error) {
+    if (!std::isfinite(source.sampleRate) || source.sampleRate < 1000.0 ||
+        source.sampleRate > 768000.0) {
+        error = "Analysis frames require a valid source sample rate.";
+        return false;
+    }
+    if (windowSize < 2 || hopSize == 0 || windowSize > source.samples.size()) {
+        error = "Analysis window must contain at least two samples and fit the source; hop size must be positive.";
+        return false;
+    }
+
+    const std::size_t frameCount = 1 + (source.samples.size() - windowSize) / hopSize;
+    std::vector<AnalysisFrame> candidate;
+    candidate.reserve(frameCount);
+
+    for (std::size_t frameIndex = 0; frameIndex < frameCount; ++frameIndex) {
+        const std::size_t start = frameIndex * hopSize;
+        double energy = 0.0;
+        float peak = 0.0f;
+        std::size_t crossings = 0;
+        float previous = source.samples[start];
+
+        for (std::size_t i = 0; i < windowSize; ++i) {
+            const float sample = source.samples[start + i];
+            if (!std::isfinite(sample)) {
+                error = "Analysis source contains a non-finite sample.";
+                return false;
+            }
+            energy += static_cast<double>(sample) * sample;
+            peak = std::max(peak, std::abs(sample));
+            if (i > 0 && ((previous < 0.0f && sample >= 0.0f) ||
+                          (previous > 0.0f && sample <= 0.0f)))
+                ++crossings;
+            previous = sample;
+        }
+
+        AnalysisFrame frame;
+        frame.startSample = start;
+        frame.startTimeSeconds = static_cast<double>(start) / source.sampleRate;
+        frame.rms = static_cast<float>(std::sqrt(energy / static_cast<double>(windowSize)));
+        frame.peak = peak;
+        frame.zeroCrossingRate = static_cast<float>(crossings) /
+                                 static_cast<float>(windowSize - 1);
+        candidate.push_back(frame);
+    }
+
+    destination.swap(candidate);
+    error.clear();
+    return true;
+}
+
 } // namespace kubilay::analysis

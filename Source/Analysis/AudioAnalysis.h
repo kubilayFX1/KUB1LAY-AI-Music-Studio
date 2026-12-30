@@ -21,4 +21,21 @@ bool prepareMonoAnalysisBuffer(const float* const* channelData,
                                MonoAnalysisBuffer& destination,
                                std::string& error);
 
+
+struct AnalysisFrame {
+    std::size_t startSample = 0;
+    double startTimeSeconds = 0.0;
+    float rms = 0.0f;
+    float peak = 0.0f;
+    float zeroCrossingRate = 0.0f;
+};
+
+// Produces complete, overlapping analysis windows. The destination is only
+// replaced after every frame has been validated and calculated successfully.
+bool buildAnalysisFrames(const MonoAnalysisBuffer& source,
+                         std::size_t windowSize,
+                         std::size_t hopSize,
+                         std::vector<AnalysisFrame>& destination,
+                         std::string& error);
+
 } // namespace kubilay::analysis
