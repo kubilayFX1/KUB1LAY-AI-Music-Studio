@@ -276,9 +276,31 @@ public:
                 g.drawVerticalLine((int)std::round(markX), y - 1.0f, y + 7.0f);
             }
             const float fill = levelToMeterPosition(peak);
-            g.setColour(peak >= 1.0f ? Colour(0xffe05265) : Colour(0xff55c99a));
-            if (fill > 0.0f)
-                g.fillRoundedRectangle(meterX, y, meterWidth * fill, 6.0f, 2.0f);
+            // Use graduated level zones: green below -18 dB, yellow to -6 dB,
+            // orange up to 0 dB, and a red end-stop when the signal clips.
+            constexpr float greenLimit = 0.70f;  // -18 dB on the -60..0 dB scale.
+            constexpr float yellowLimit = 0.90f; // -6 dB on the -60..0 dB scale.
+            const float greenFill = jmin(fill, greenLimit);
+            const float yellowFill = jlimit(0.0f, yellowLimit - greenLimit, fill - greenLimit);
+            const float orangeFill = jlimit(0.0f, 1.0f - yellowLimit, fill - yellowLimit);
+            if (greenFill > 0.0f) {
+                g.setColour(Colour(0xff55c99a));
+                g.fillRoundedRectangle(meterX, y, meterWidth * greenFill, 6.0f, 2.0f);
+            }
+            if (yellowFill > 0.0f) {
+                g.setColour(Colour(0xffe6c65c));
+                g.fillRect(meterX + meterWidth * greenLimit, y,
+                           meterWidth * yellowFill, 6.0f);
+            }
+            if (orangeFill > 0.0f) {
+                g.setColour(Colour(0xffe88b45));
+                g.fillRect(meterX + meterWidth * yellowLimit, y,
+                           meterWidth * orangeFill, 6.0f);
+            }
+            if (peak >= 1.0f) {
+                g.setColour(Colour(0xffe05265));
+                g.fillRect(meterX + meterWidth - 2.0f, y - 1.0f, 2.0f, 8.0f);
+            }
             const float rmsX = meterX + meterWidth * levelToMeterPosition(rms);
             g.setColour(Colour(0xff56bde8));
             g.drawLine(rmsX, y - 1.0f, rmsX, y + 7.0f, 1.5f);
