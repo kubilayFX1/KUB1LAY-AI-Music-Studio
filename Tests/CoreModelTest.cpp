@@ -475,6 +475,13 @@ int main() {
     clippingBuffer.process(clippingOutput, 0, 2);
     check(clippingBuffer.hasClipped(),
           "master clipping warning remains latched after playback stops");
+    clippingBuffer.resetPeakHoldAndClipping();
+    check(!clippingBuffer.hasClipped() && clippingBuffer.getPeakHoldLevel() == 0.0f,
+          "manual meter reset clears the clipping latch and peak hold");
+    clippingBuffer.start();
+    clippingBuffer.process(clippingOutput, 0, 2);
+    check(clippingBuffer.hasClipped() && clippingBuffer.getPeakHoldLevel() >= 1.1f,
+          "meter reset allows subsequent clipping events to be detected again");
 
     // Resampling converts source duration to the device rate without changing pitch/speed.
     juce::AudioBuffer<float> resampleSource(1, 4);

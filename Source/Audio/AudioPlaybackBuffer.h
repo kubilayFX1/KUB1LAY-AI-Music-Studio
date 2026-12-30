@@ -27,6 +27,11 @@ public:
     float getRmsLevel() const noexcept { return publishedRms.load(std::memory_order_acquire); }
     float getPeakHoldLevel() const noexcept { return publishedPeakHold.load(std::memory_order_acquire); }
     bool hasClipped() const noexcept { return publishedClipping.load(std::memory_order_acquire); }
+    void resetPeakHoldAndClipping() noexcept
+    {
+        publishedPeakHold.store(0.0f, std::memory_order_release);
+        publishedClipping.store(false, std::memory_order_release);
+    }
 
 private:
     juce::AudioBuffer<float> buffer;

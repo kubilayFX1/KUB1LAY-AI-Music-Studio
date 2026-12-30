@@ -51,6 +51,7 @@ public:
         addAndMakeVisible(addBusButton);
         addAndMakeVisible(masterGainLabel);
         addAndMakeVisible(masterGainSlider);
+        addAndMakeVisible(resetMeterButton);
 
         arrangementButton.setButtonText("ARRANGEMENT");
         pianoRollButton.setButtonText("PIANO ROLL");
@@ -66,6 +67,12 @@ public:
         stopButton.setButtonText("STOP");
         scanSamplesButton.setButtonText("SCAN SAMPLES");
         addBusButton.setButtonText("+ BUS");
+        resetMeterButton.setButtonText("RESET METER");
+        resetMeterButton.onClick = [this] {
+            playbackBuffer.resetPeakHoldAndClipping();
+            showStatus("Master peak hold and clip indicator reset.");
+            repaint();
+        };
         masterGainLabel.setText("MASTER", dontSendNotification);
         masterGainLabel.setColour(Label::textColourId, Colour(0xffaab0ca));
         masterGainLabel.setFont(FontOptions(10.0f, Font::bold));
@@ -397,6 +404,7 @@ public:
         outputBusSelector.setBounds(744, 142, 190, 24);
         masterGainLabel.setBounds(942, 142, 58, 24);
         masterGainSlider.setBounds(998, 142, 158, 24);
+        resetMeterButton.setBounds(getWidth() - 100, 188, 82, 22);
         tempoLabel.setBounds(getWidth() - 430, 29, 42, 24);
         tempoSlider.setBounds(getWidth() - 390, 24, 190, 30);
     }
@@ -1004,7 +1012,7 @@ private:
     ComboBox trackSelector;
     TextButton arrangementButton, pianoRollButton, addTrackButton, addNoteButton;
     TextButton saveButton, openButton, importMidiButton, exportMidiButton, exportWavButton, importReferenceButton, scanSamplesButton;
-    TextButton playButton, stopButton, muteTrackButton, soloTrackButton, addBusButton;
+    TextButton playButton, stopButton, muteTrackButton, soloTrackButton, addBusButton, resetMeterButton;
     Label outputBusLabel, masterGainLabel;
     ComboBox outputBusSelector;
     Slider gainSlider, panSlider, masterGainSlider;
