@@ -107,10 +107,21 @@ bool renderProject(const core::Project& project, double sampleRate,
     std::unordered_map<std::string, std::unique_ptr<DecodedAudio>> audioCache;
     const bool hasSolo = std::any_of(project.tracks.begin(), project.tracks.end(),
                                      [](const core::Track& t) { return t.solo && !t.muted; });
-    for (const auto& track : project.tracks) {
-        if (track.muted || track.type == core::TrackType::Bus ||
-            (hasSolo && !track.solo))
+    std::vector<std::unique_ptr<juce::AudioBuffer<float>>> trackBuffers(project.tracks.size());
+    std::unordered_map<std::string, std::size_t> trackIndices;
+    for (std::size_t i = 0; i < project.tracks.size(); ++i)
+        trackIndices.emplace(project.tracks[i].id, i);
+
+    for (std::size_t trackIndex = 0; trackIndex < project.tracks.size(); ++trackIndex) {
+        const auto& track = project.tracks[trackIndex];
+        if (track.muted || track.type == core::TrackType::Bus)
             continue;
+
+        // Render each source track independently; routing and Bus processing happen
+        // after source generation so Bus order in the project does not affect audio.
+        trackBuffers[trackIndex] = std::make_unique<juce::AudioBuffer<float>>(2, destination.getNumSamples());
+        trackBuffers[trackIndex]->clear();
+        auto& trackBuffer = *trackBuffers[trackIndex];
 
         const float gain = juce::Decibels::decibelsToGain(track.gainDb);
         const float pan = juce::jlimit(-1.0f, 1.0f, track.pan);
@@ -172,8 +183,8 @@ bool renderProject(const core::Project& project, double sampleRate,
                         ? source.getSample(1, index0) +
                           (source.getSample(1, index1) - source.getSample(1, index0)) * fraction
                         : left;
-                    destination.addSample(0, static_cast<int>(startFrame) + frame, left * leftGain);
-                    destination.addSample(1, static_cast<int>(startFrame) + frame, right * rightGain);
+                    trackBuffer.addSample(0, static_cast<int>(startFrame) + frame, left * leftGain);
+                    trackBuffer.addSample(1, static_cast<int>(startFrame) + frame, right * rightGain);
                 }
             }
             continue;
@@ -224,8 +235,8 @@ bool renderProject(const core::Project& project, double sampleRate,
                     // one-shot samples are cut at note-off; shorter samples naturally end.
                     const int mixCount = juce::jmin(count, sampleAudio.getNumSamples());
                     for (int i = 0; i < mixCount; ++i) {
-                        destination.addSample(0, start + i, sampleAudio.getSample(0, i) * leftGain);
-                        destination.addSample(1, start + i, sampleAudio.getSample(1, i) * rightGain);
+                        trackBuffer.addSample(0, start + i, sampleAudio.getSample(0, i) * leftGain);
+                        trackBuffer.addSample(1, start + i, sampleAudio.getSample(1, i) * rightGain);
                     }
                     continue;
                 }
@@ -243,10 +254,51 @@ bool renderProject(const core::Project& project, double sampleRate,
                         if (phase >= 1.0)
                             phase -= std::floor(phase);
                     }
-                    destination.addSample(0, start + i, sample * leftGain);
-                    destination.addSample(1, start + i, sample * rightGain);
+                    trackBuffer.addSample(0, start + i, sample * leftGain);
+                    trackBuffer.addSample(1, start + i, sample * rightGain);
                 }
             }
+        }
+    }
+
+    // Route every rendered source through its Bus chain. Bus processing is applied
+    // once per signal path, allowing nested buses while keeping routing deterministic.
+    for (std::size_t sourceIndex = 0; sourceIndex < project.tracks.size(); ++sourceIndex) {
+        const auto& sourceTrack = project.tracks[sourceIndex];
+        if (!trackBuffers[sourceIndex])
+            continue;
+
+        std::vector<const core::Track*> busChain;
+        std::string nextBusId = sourceTrack.outputBusId;
+        bool pathMuted = false;
+        bool pathHasSolo = sourceTrack.solo && !sourceTrack.muted;
+        while (!nextBusId.empty()) {
+            const auto found = trackIndices.find(nextBusId);
+            if (found == trackIndices.end())
+                break; // Project validation has already rejected this case.
+            const auto& bus = project.tracks[found->second];
+            busChain.push_back(&bus);
+            pathMuted = pathMuted || bus.muted;
+            pathHasSolo = pathHasSolo || (bus.solo && !bus.muted);
+            nextBusId = bus.outputBusId;
+        }
+
+        if (pathMuted || (hasSolo && !pathHasSolo))
+            continue;
+
+        float pathLeftGain = 1.0f;
+        float pathRightGain = 1.0f;
+        for (const auto* bus : busChain) {
+            const float busGain = juce::Decibels::decibelsToGain(bus->gainDb);
+            const float busPan = juce::jlimit(-1.0f, 1.0f, bus->pan);
+            pathLeftGain *= busGain * std::sqrt(0.5f * (1.0f - busPan));
+            pathRightGain *= busGain * std::sqrt(0.5f * (1.0f + busPan));
+        }
+
+        const auto& source = *trackBuffers[sourceIndex];
+        for (int frame = 0; frame < destination.getNumSamples(); ++frame) {
+            destination.addSample(0, frame, source.getSample(0, frame) * pathLeftGain);
+            destination.addSample(1, frame, source.getSample(1, frame) * pathRightGain);
         }
     }
     return true;
