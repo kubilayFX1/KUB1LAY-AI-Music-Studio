@@ -198,7 +198,7 @@ int main() {
     playbackBuffer.process(playbackOutput, 0, 4);
     check(std::abs(playbackOutput.getSample(0, 0) - 0.5f) < 0.0001f &&
           std::abs(playbackOutput.getSample(0, 1) - 0.6f) < 0.0001f &&
-          playbackOutput.getMagnitude(0, 2) == 0.0f,
+          playbackOutput.getMagnitude(2, 2) == 0.0f,
           "playback buffer outputs the final samples then silence");
     playbackBuffer.start();
     playbackBuffer.process(playbackOutput, 0, 4);
@@ -219,7 +219,7 @@ int main() {
     playbackBuffer.process(playbackOutput, 0, 4);
     check(std::abs(playbackOutput.getSample(0, 0) - 0.25f) < 0.0001f &&
           std::abs(playbackOutput.getSample(1, 2) - 0.75f) < 0.0001f &&
-          playbackOutput.getMagnitude(0, 3) == 0.0f,
+          playbackOutput.getMagnitude(3, 1) == 0.0f,
           "mono playback is duplicated to stereo and padded with silence");
 
     auto invalidAudioProject = project;
