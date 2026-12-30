@@ -4,6 +4,7 @@
 #include "../Source/Core/ProjectJson.h"
 #include "../Source/IO/MidiFileIO.h"
 #include "../Source/Audio/AudioEngine.h"
+#include "../Source/Audio/AudioPlaybackBuffer.h"
 #include "../Source/Audio/SampleLibrary.h"
 #include "../Source/Audio/SamplePlayer.h"
 #include "../Source/IO/WavFileIO.h"
@@ -174,6 +175,52 @@ int main() {
     for (int i = 0; i < leftRender.getNumSamples(); ++i)
         rightPeak = std::max(rightPeak, std::abs(leftRender.getSample(1, i)));
     check(rightPeak < 0.000001f, "hard-left pan removes signal from right channel");
+
+    // Real-time playback buffer: preparation copies samples off the callback,
+    // while processing copies prepared data without decoding or allocating.
+    juce::AudioBuffer<float> playbackSource(2, 6);
+    for (int i = 0; i < playbackSource.getNumSamples(); ++i) {
+        playbackSource.setSample(0, i, 0.1f * (float)(i + 1));
+        playbackSource.setSample(1, i, -0.1f * (float)(i + 1));
+    }
+    kubilay::audio::AudioPlaybackBuffer playbackBuffer;
+    check(playbackBuffer.prepare(playbackSource) && playbackBuffer.isPrepared() &&
+          playbackBuffer.getLengthInSamples() == 6,
+          "playback buffer prepares a copy of a non-empty stereo source");
+    playbackSource.clear();
+    playbackBuffer.start();
+    juce::AudioBuffer<float> playbackOutput(2, 4);
+    playbackOutput.clear();
+    playbackBuffer.process(playbackOutput, 0, 4);
+    check(std::abs(playbackOutput.getSample(0, 0) - 0.1f) < 0.0001f &&
+          std::abs(playbackOutput.getSample(1, 3) + 0.4f) < 0.0001f,
+          "playback buffer outputs prepared stereo samples in order");
+    playbackBuffer.process(playbackOutput, 0, 4);
+    check(std::abs(playbackOutput.getSample(0, 0) - 0.5f) < 0.0001f &&
+          std::abs(playbackOutput.getSample(0, 1) - 0.6f) < 0.0001f &&
+          playbackOutput.getMagnitude(0, 2) == 0.0f,
+          "playback buffer outputs the final samples then silence");
+    playbackBuffer.start();
+    playbackBuffer.process(playbackOutput, 0, 4);
+    check(std::abs(playbackOutput.getSample(0, 0) - 0.1f) < 0.0001f,
+          "playback buffer restarts from the beginning");
+    playbackBuffer.stop();
+    playbackBuffer.process(playbackOutput, 0, 4);
+    check(playbackOutput.getMagnitude(0, 4) == 0.0f &&
+          playbackOutput.getMagnitude(1, 4) == 0.0f,
+          "playback buffer stop command produces silence");
+    juce::AudioBuffer<float> monoPlaybackSource(1, 3);
+    monoPlaybackSource.setSample(0, 0, 0.25f);
+    monoPlaybackSource.setSample(0, 1, 0.5f);
+    monoPlaybackSource.setSample(0, 2, 0.75f);
+    check(playbackBuffer.prepare(monoPlaybackSource),
+          "playback buffer accepts mono source audio");
+    playbackBuffer.start();
+    playbackBuffer.process(playbackOutput, 0, 4);
+    check(std::abs(playbackOutput.getSample(0, 0) - 0.25f) < 0.0001f &&
+          std::abs(playbackOutput.getSample(1, 2) - 0.75f) < 0.0001f &&
+          playbackOutput.getMagnitude(0, 3) == 0.0f,
+          "mono playback is duplicated to stereo and padded with silence");
 
     auto invalidAudioProject = project;
     invalidAudioProject.tempoBpm = 0.0;
