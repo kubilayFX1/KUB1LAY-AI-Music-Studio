@@ -442,8 +442,8 @@ int main() {
           "playback buffer stop command produces silence");
     check(playbackBuffer.getPeakLevel() == 0.0f && playbackBuffer.getRmsLevel() == 0.0f,
           "playback meter resets to silence after stop");
-    check(std::abs(playbackBuffer.getPeakHoldLevel() - 0.6f) < 0.0001f,
-          "peak hold retains the highest block level after playback stops");
+    check(std::abs(playbackBuffer.getPeakHoldLevel() - 0.4f) < 0.0001f,
+          "peak hold retains the highest level from the current playback after stop");
     juce::AudioBuffer<float> monoPlaybackSource(1, 3);
     monoPlaybackSource.setSample(0, 0, 0.25f);
     monoPlaybackSource.setSample(0, 1, 0.5f);
