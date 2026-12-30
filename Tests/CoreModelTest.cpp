@@ -1319,6 +1319,22 @@ int main() {
               uncertainBars.confidence <= uncertainBeatGrid.confidence &&
               uncertainBars.confidence > 0.25f,
               "bar-grid confidence is bounded by the underlying beat-grid confidence");
+        // Downbeat confidence must reflect how many complete bars contain
+        // usable accent evidence, not just the contrast inside one isolated bar.
+        auto sparseBarAccents = barAccents;
+        sparseBarAccents.erase(
+            std::remove_if(sparseBarAccents.begin(), sparseBarAccents.end(),
+                           [](const OnsetEvent& event) {
+                               return event.timeSeconds >= 2.1;
+                           }),
+            sparseBarAccents.end());
+        BarGrid sparseBars;
+        check(estimateBarGrid(sparseBarAccents, syntheticBeatGrid, 4,
+                              sparseBars, tempoError) &&
+              sparseBars.confidence < bars.confidence &&
+              sparseBars.confidence > 0.0f,
+              "bar-grid confidence decreases when accent evidence covers only a small part of the clip");
+
         // One unusually loud syncopated bar must not outweigh the repeated
         // downbeat pattern across quieter bars.
         std::vector<OnsetEvent> dynamicBarAccents;

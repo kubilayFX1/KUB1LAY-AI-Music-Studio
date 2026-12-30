@@ -463,6 +463,7 @@ bool estimateBarGrid(const std::vector<OnsetEvent>& onsets,
     // cannot overpower the repeated metrical pattern across quieter bars.
     std::vector<double> phaseScores(beatsPerBar, 0.0);
     std::vector<std::size_t> phaseCounts(beatsPerBar, 0);
+    std::size_t activeBarCount = 0;
     const std::size_t completeBarCount = accentByBeat.size() / beatsPerBar;
     for (std::size_t bar = 0; bar < completeBarCount; ++bar) {
         const std::size_t firstBeat = bar * beatsPerBar;
@@ -471,6 +472,7 @@ bool estimateBarGrid(const std::vector<OnsetEvent>& onsets,
             barAccentTotal += accentByBeat[firstBeat + phase];
         if (barAccentTotal <= 1.0e-12)
             continue;
+        ++activeBarCount;
         for (std::size_t phase = 0; phase < beatsPerBar; ++phase) {
             phaseScores[phase] += accentByBeat[firstBeat + phase] / barAccentTotal;
             ++phaseCounts[phase];
@@ -504,7 +506,11 @@ bool estimateBarGrid(const std::vector<OnsetEvent>& onsets,
     candidate.beatsPerBar = beatsPerBar;
     candidate.downbeatBeatIndex = bestPhase;
     // Bar confidence is bounded by the confidence of the beat grid it depends on.
-    candidate.confidence = static_cast<float>(std::clamp(contrast, 0.0, 1.0)) *
+    const double evidenceCoverage = completeBarCount > 0
+        ? static_cast<double>(activeBarCount) / static_cast<double>(completeBarCount)
+        : 0.0;
+    candidate.confidence = static_cast<float>(std::clamp(contrast, 0.0, 1.0) *
+                                               evidenceCoverage) *
                            beatGrid.confidence;
 
     // Only publish bars whose full beat range is present. A final downbeat
