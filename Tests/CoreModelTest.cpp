@@ -1,0 +1,845 @@
+#include "../Source/IO/AudioFileIO.h"
+#include "../Source/IO/ProjectAssetIO.h"
+#include "../Source/Core/ProjectModel.h"
+#include "../Source/Core/ProjectJson.h"
+#include "../Source/IO/MidiFileIO.h"
+#include "../Source/Audio/AudioEngine.h"
+#include "../Source/Audio/AudioPlaybackBuffer.h"
+#include "../Source/Audio/SampleLibrary.h"
+#include "../Source/Audio/SamplePlayer.h"
+#include "../Source/IO/WavFileIO.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <iostream>
+#include <limits>
+#include <string>
+
+using namespace kubilay::core;
+
+namespace {
+int failures = 0;
+
+void check(bool condition, const char* description) {
+    if (!condition) {
+        std::cerr << "FAILED: " << description << '\n';
+        ++failures;
+    }
+}
+}
+
+int main() {
+    Project project;
+    project.id = "project-1";
+    project.name = "First Session";
+
+    Track melody;
+    melody.id = "track-1";
+    melody.name = "MELODY";
+    Clip clip;
+    clip.id = "clip-1";
+    clip.name = "Verse idea";
+    clip.lengthTicks = 480;
+    clip.notes.push_back(Note{0, 480, 64, 110, 1});
+    melody.clips.push_back(clip);
+    project.tracks.push_back(melody);
+
+    Section intro;
+    intro.id = "section-1";
+    intro.name = "Intro";
+    intro.type = SectionType::Intro;
+    project.sections.push_back(intro);
+
+    check(validateProject(project).empty(), "valid project is accepted");
+
+    auto invalid = project;
+    invalid.tempoBpm = 0.0;
+    check(!validateProject(invalid).empty(), "tempo below range is rejected");
+
+    invalid = project;
+    invalid.tracks[0].clips[0].notes[0].noteNumber = 128;
+    check(!validateProject(invalid).empty(), "MIDI note above 127 is rejected");
+
+    invalid = project;
+    invalid.tracks[0].clips[0].lengthTicks = 0;
+    check(!validateProject(invalid).empty(), "zero-length clip is rejected");
+
+    invalid = project;
+    invalid.tracks[0].clips[0].notes[0].startTick = 400;
+    invalid.tracks[0].clips[0].notes[0].lengthTicks = 200;
+    check(!validateProject(invalid).empty(), "note extending beyond clip is rejected");
+
+    invalid = project;
+    invalid.tracks[0].clips[0].id = invalid.tracks[0].id;
+    check(!validateProject(invalid).empty(), "duplicate IDs are rejected");
+
+    invalid = project;
+    invalid.tracks[0].pan = 1.1f;
+    check(!validateProject(invalid).empty(), "pan outside range is rejected");
+
+    invalid = project;
+    invalid.tracks[0].gainDb = 30.0f;
+    check(!validateProject(invalid).empty(), "gain above +24 dB is rejected");
+
+    invalid = project;
+    invalid.tracks[0].clips[0].sourceAssetId = "missing-asset";
+    check(!validateProject(invalid).empty(), "missing asset reference is rejected");
+
+    invalid = project;
+    invalid.tracks[0].clips[0].notes[0].lengthTicks = 0x7fffffffffffffffLL;
+    check(!validateProject(invalid).empty(), "oversized note length is rejected safely");
+
+
+    // JSON persistence: round-trip preserves project structure and rejects bad input atomically.
+    const auto json = projectToJson(project);
+    Project restored;
+    std::string jsonError;
+    check(projectFromJson(json, restored, jsonError), "valid project JSON loads");
+    check(validateProject(restored).empty(), "round-tripped project remains valid");
+    check(restored.id == project.id && restored.name == project.name, "project identity survives round-trip");
+    check(restored.tracks.size() == 1 && restored.tracks[0].clips.size() == 1,
+          "track and clip structure survives round-trip");
+    check(restored.tracks[0].clips[0].notes.size() == 1 &&
+          restored.tracks[0].clips[0].notes[0].noteNumber == 64,
+          "MIDI note data survives round-trip");
+    check(restored.sections.size() == 1 && restored.timeSignature.numerator == 4 &&
+          restored.timeSignature.denominator == 4 && restored.ppq == Project::defaultPpq,
+          "arrangement and timing data survives round-trip");
+
+    Project unchanged = restored;
+    check(!projectFromJson("{ invalid json", restored, jsonError), "malformed JSON is rejected");
+    check(restored.id == unchanged.id && restored.tracks.size() == unchanged.tracks.size(),
+          "failed load leaves destination unchanged");
+
+    auto unsupported = project;
+    unsupported.schemaVersion = Project::currentSchemaVersion + 1;
+    check(!projectFromJson(projectToJson(unsupported), restored, jsonError),
+          "unsupported schema version is rejected");
+
+
+    // Mixer state must survive project save/open, not just remain in the live UI.
+    auto mixerPersistenceProject = project;
+    mixerPersistenceProject.tracks[0].muted = true;
+    mixerPersistenceProject.tracks[0].solo = true;
+    mixerPersistenceProject.tracks[0].gainDb = -7.5f;
+    mixerPersistenceProject.tracks[0].pan = 0.35f;
+    Project mixerRestored;
+    check(projectFromJson(projectToJson(mixerPersistenceProject), mixerRestored, jsonError),
+          "project with mixer settings loads successfully");
+    check(mixerRestored.tracks.size() == 1 &&
+          mixerRestored.tracks[0].muted &&
+          mixerRestored.tracks[0].solo &&
+          std::abs(mixerRestored.tracks[0].gainDb + 7.5f) < 0.0001f &&
+          std::abs(mixerRestored.tracks[0].pan - 0.35f) < 0.0001f,
+          "mute, solo, gain and pan survive project save/open");
+
+    // Bus routing model: only Bus tracks can receive routes, and the graph must be acyclic.
+    auto routedProject = project;
+    Track busTrack;
+    busTrack.id = "bus-drums";
+    busTrack.name = "DRUM BUS";
+    busTrack.type = TrackType::Bus;
+    routedProject.tracks.push_back(busTrack);
+    routedProject.tracks[0].outputBusId = "bus-drums";
+    check(validateProject(routedProject).empty(), "audio track can route to an existing Bus track");
+    Project routedRestored;
+    check(projectFromJson(projectToJson(routedProject), routedRestored, jsonError) &&
+          routedRestored.tracks[0].outputBusId == "bus-drums",
+          "track bus routing survives project save/open");
+
+    auto missingBusRoute = routedProject;
+    missingBusRoute.tracks[0].outputBusId = "missing-bus";
+    check(!validateProject(missingBusRoute).empty(), "routing to a missing bus is rejected");
+    auto nonBusRoute = routedProject;
+    nonBusRoute.tracks[0].outputBusId = "track-1";
+    check(!validateProject(nonBusRoute).empty(), "routing to a non-Bus track is rejected");
+    auto selfRoute = routedProject;
+    selfRoute.tracks[1].outputBusId = "bus-drums";
+    check(!validateProject(selfRoute).empty(), "a Bus cannot route to itself");
+    auto cyclicRoute = routedProject;
+    Track secondBus = busTrack;
+    secondBus.id = "bus-mastering";
+    secondBus.name = "MASTERING BUS";
+    secondBus.outputBusId = "bus-drums";
+    cyclicRoute.tracks.push_back(secondBus);
+    cyclicRoute.tracks[1].outputBusId = "bus-mastering";
+    check(!validateProject(cyclicRoute).empty(), "cyclic Bus-to-Bus routing is rejected");
+
+    // Older schema-v1 projects without outputBusId remain loadable and default to master.
+    auto legacyRoutingJson = projectToJson(project);
+    legacyRoutingJson = legacyRoutingJson.replace("    \\\"outputBusId\\\": \\\"\\\",\\n", "");
+    Project legacyRoutingProject;
+    check(projectFromJson(legacyRoutingJson, legacyRoutingProject, jsonError) &&
+          legacyRoutingProject.tracks.size() == 1 && legacyRoutingProject.tracks[0].outputBusId.empty(),
+          "legacy project JSON without bus routing defaults to master output");
+
+    // Standard MIDI File round-trip for tempo, track identity and note events.
+    juce::MemoryBlock midiBytes;
+    std::string midiError;
+    check(exportMidiFile(project, midiBytes, midiError), "valid project exports to Standard MIDI File");
+    Project midiRestored;
+    check(importMidiFile(midiBytes.getData(), midiBytes.getSize(), midiRestored, midiError),
+          "Standard MIDI File imports successfully");
+    check(midiRestored.tracks.size() == 1 &&
+          midiRestored.tracks[0].clips.size() == 1 &&
+          midiRestored.tracks[0].clips[0].notes.size() == 1,
+          "MIDI track and note structure survives round-trip");
+    if (!midiRestored.tracks.empty() && !midiRestored.tracks[0].clips.empty() &&
+        !midiRestored.tracks[0].clips[0].notes.empty()) {
+        const auto& importedNote = midiRestored.tracks[0].clips[0].notes[0];
+        check(importedNote.noteNumber == 64 && importedNote.velocity == 110 &&
+              importedNote.lengthTicks == 480,
+              "MIDI pitch, velocity and duration survive round-trip");
+    }
+    Project unchangedAfterMidiFailure = midiRestored;
+    check(!importMidiFile(nullptr, 0, midiRestored, midiError), "empty MIDI input is rejected");
+    check(midiRestored.id == unchangedAfterMidiFailure.id &&
+          midiRestored.tracks.size() == unchangedAfterMidiFailure.tracks.size(),
+          "failed MIDI import leaves destination unchanged");
+
+    // Offline audio renderer: real samples, track mute and stereo pan.
+    juce::AudioBuffer<float> rendered;
+    std::string audioError;
+    check(kubilay::audio::renderProject(project, 8000.0, rendered, audioError),
+          "valid project renders to stereo audio");
+    check(rendered.getNumChannels() == 2 && rendered.getNumSamples() > 0,
+          "audio render creates a non-empty stereo buffer");
+    float peak = 0.0f;
+    for (int ch = 0; ch < rendered.getNumChannels(); ++ch)
+        for (int i = 0; i < rendered.getNumSamples(); ++i)
+            peak = std::max(peak, std::abs(rendered.getSample(ch, i)));
+    check(peak > 0.001f, "instrument track produces audible non-zero samples");
+
+    auto mutedProject = project;
+    mutedProject.tracks[0].muted = true;
+    juce::AudioBuffer<float> mutedRender;
+    check(kubilay::audio::renderProject(mutedProject, 8000.0, mutedRender, audioError),
+          "muted project renders");
+    float mutedPeak = 0.0f;
+    for (int ch = 0; ch < mutedRender.getNumChannels(); ++ch)
+        for (int i = 0; i < mutedRender.getNumSamples(); ++i)
+            mutedPeak = std::max(mutedPeak, std::abs(mutedRender.getSample(ch, i)));
+    check(mutedPeak < 0.000001f, "muted track contributes silence");
+
+    auto leftProject = project;
+    leftProject.tracks[0].pan = -1.0f;
+    juce::AudioBuffer<float> leftRender;
+    check(kubilay::audio::renderProject(leftProject, 8000.0, leftRender, audioError),
+          "hard-left project renders");
+    float rightPeak = 0.0f;
+    for (int i = 0; i < leftRender.getNumSamples(); ++i)
+        rightPeak = std::max(rightPeak, std::abs(leftRender.getSample(1, i)));
+    check(rightPeak < 0.000001f, "hard-left pan removes signal from right channel");
+
+    auto gainedProject = project;
+    gainedProject.tracks[0].gainDb = 6.0f;
+    juce::AudioBuffer<float> gainedRender;
+    check(kubilay::audio::renderProject(gainedProject, 8000.0, gainedRender, audioError),
+          "positive track gain project renders");
+    float gainedPeak = 0.0f;
+    for (int ch = 0; ch < gainedRender.getNumChannels(); ++ch)
+        for (int i = 0; i < gainedRender.getNumSamples(); ++i)
+            gainedPeak = std::max(gainedPeak, std::abs(gainedRender.getSample(ch, i)));
+    check(gainedPeak > peak * 1.8f && gainedPeak < peak * 2.2f,
+          "track gain applies the expected decibel amplitude multiplier");
+
+    auto soloProject = project;
+    Track secondTrack = melody;
+    secondTrack.id = "track-2";
+    secondTrack.name = "SECOND";
+    secondTrack.clips[0].id = "clip-2";
+    secondTrack.clips[0].notes[0].noteNumber = 48;
+    soloProject.tracks.push_back(secondTrack);
+    soloProject.tracks[0].solo = true;
+    juce::AudioBuffer<float> soloRender;
+    check(kubilay::audio::renderProject(soloProject, 8000.0, soloRender, audioError),
+          "solo project renders");
+    auto expectedSoloProject = project;
+    juce::AudioBuffer<float> expectedSoloRender;
+    check(kubilay::audio::renderProject(expectedSoloProject, 8000.0, expectedSoloRender, audioError),
+          "reference single-track solo render succeeds");
+    bool soloMatches = soloRender.getNumSamples() == expectedSoloRender.getNumSamples();
+    if (soloMatches) {
+        for (int ch = 0; ch < 2 && soloMatches; ++ch)
+            for (int i = 0; i < soloRender.getNumSamples(); ++i)
+                if (std::abs(soloRender.getSample(ch, i) - expectedSoloRender.getSample(ch, i)) > 0.00001f) {
+                    soloMatches = false;
+                    break;
+                }
+    }
+    check(soloMatches, "solo excludes every non-solo track from the rendered mix");
+
+    auto rightProject = project;
+    rightProject.tracks[0].pan = 1.0f;
+    juce::AudioBuffer<float> rightRender;
+    check(kubilay::audio::renderProject(rightProject, 8000.0, rightRender, audioError),
+          "hard-right project renders");
+    float leftPeak = 0.0f;
+    for (int i = 0; i < rightRender.getNumSamples(); ++i)
+        leftPeak = std::max(leftPeak, std::abs(rightRender.getSample(0, i)));
+    check(leftPeak < 0.000001f, "hard-right pan removes signal from left channel");
+
+    auto mutedSoloProject = project;
+    mutedSoloProject.tracks[0].muted = true;
+    mutedSoloProject.tracks[0].solo = true;
+    Track audibleTrack = melody;
+    audibleTrack.id = "track-audible";
+    audibleTrack.name = "AUDIBLE";
+    audibleTrack.clips[0].id = "clip-audible";
+    audibleTrack.clips[0].notes[0].noteNumber = 48;
+    mutedSoloProject.tracks.push_back(audibleTrack);
+    juce::AudioBuffer<float> mutedSoloRender;
+    check(kubilay::audio::renderProject(mutedSoloProject, 8000.0, mutedSoloRender, audioError),
+          "muted-solo combination renders");
+    auto audibleReferenceProject = project;
+    audibleReferenceProject.tracks[0].clips[0].notes[0].noteNumber = 48;
+    juce::AudioBuffer<float> audibleReferenceRender;
+    check(kubilay::audio::renderProject(audibleReferenceProject, 8000.0, audibleReferenceRender, audioError),
+          "audible reference track renders");
+    bool mutedSoloMatches = mutedSoloRender.getNumSamples() == audibleReferenceRender.getNumSamples();
+    if (mutedSoloMatches) {
+        for (int ch = 0; ch < 2 && mutedSoloMatches; ++ch)
+            for (int i = 0; i < mutedSoloRender.getNumSamples(); ++i)
+                if (std::abs(mutedSoloRender.getSample(ch, i) -
+                             audibleReferenceRender.getSample(ch, i)) > 0.00001f) {
+                    mutedSoloMatches = false;
+                    break;
+                }
+    }
+    check(mutedSoloMatches, "a muted solo track does not silence other audible tracks");
+
+    // Bus routing must affect rendered audio, not merely persist as project metadata.
+    auto busRenderProject = project;
+    Track renderBus;
+    renderBus.id = "render-bus";
+    renderBus.name = "RENDER BUS";
+    renderBus.type = TrackType::Bus;
+    renderBus.gainDb = 6.0f;
+    busRenderProject.tracks.push_back(renderBus);
+    busRenderProject.tracks[0].outputBusId = "render-bus";
+    juce::AudioBuffer<float> busRender;
+    check(kubilay::audio::renderProject(busRenderProject, 8000.0, busRender, audioError),
+          "track routed through a Bus renders successfully");
+    float busPeak = 0.0f;
+    for (int ch = 0; ch < busRender.getNumChannels(); ++ch)
+        for (int i = 0; i < busRender.getNumSamples(); ++i)
+            busPeak = std::max(busPeak, std::abs(busRender.getSample(ch, i)));
+    check(busPeak > peak * 1.35f && busPeak < peak * 1.50f,
+          "Bus +6 dB gain with center pan applies the expected net +3 dB level");
+
+    auto mutedBusProject = busRenderProject;
+    mutedBusProject.tracks[1].muted = true;
+    juce::AudioBuffer<float> mutedBusRender;
+    check(kubilay::audio::renderProject(mutedBusProject, 8000.0, mutedBusRender, audioError),
+          "muted Bus project renders successfully");
+    float mutedBusPeak = 0.0f;
+    for (int ch = 0; ch < mutedBusRender.getNumChannels(); ++ch)
+        for (int i = 0; i < mutedBusRender.getNumSamples(); ++i)
+            mutedBusPeak = std::max(mutedBusPeak, std::abs(mutedBusRender.getSample(ch, i)));
+    check(mutedBusPeak < 0.000001f, "muting a Bus silences every track routed through it");
+
+    auto hardRightBusProject = busRenderProject;
+    hardRightBusProject.tracks[1].pan = 1.0f;
+    juce::AudioBuffer<float> hardRightBusRender;
+    check(kubilay::audio::renderProject(hardRightBusProject, 8000.0, hardRightBusRender, audioError),
+          "hard-right Bus project renders successfully");
+    float hardRightBusLeftPeak = 0.0f;
+    for (int i = 0; i < hardRightBusRender.getNumSamples(); ++i)
+        hardRightBusLeftPeak = std::max(hardRightBusLeftPeak,
+                                        std::abs(hardRightBusRender.getSample(0, i)));
+    check(hardRightBusLeftPeak < 0.000001f,
+          "Bus hard-right pan removes routed signal from the left channel");
+
+    auto soloBusProject = busRenderProject;
+    Track directTrack = melody;
+    directTrack.id = "direct-track";
+    directTrack.name = "DIRECT";
+    directTrack.clips[0].id = "direct-clip";
+    directTrack.clips[0].notes[0].noteNumber = 48;
+    soloBusProject.tracks.push_back(directTrack);
+    soloBusProject.tracks[1].solo = true;
+    juce::AudioBuffer<float> soloBusRender;
+    check(kubilay::audio::renderProject(soloBusProject, 8000.0, soloBusRender, audioError),
+          "solo Bus project renders successfully");
+    juce::AudioBuffer<float> soloBusReference;
+    check(kubilay::audio::renderProject(busRenderProject, 8000.0, soloBusReference, audioError),
+          "Bus-only reference render succeeds");
+    bool soloBusMatches = soloBusRender.getNumSamples() == soloBusReference.getNumSamples();
+    if (soloBusMatches) {
+        for (int ch = 0; ch < 2 && soloBusMatches; ++ch)
+            for (int i = 0; i < soloBusRender.getNumSamples(); ++i)
+                if (std::abs(soloBusRender.getSample(ch, i) -
+                             soloBusReference.getSample(ch, i)) > 0.00001f) {
+                    soloBusMatches = false;
+                    break;
+                }
+    }
+    check(soloBusMatches, "solo Bus keeps routed tracks audible and excludes direct tracks");
+
+    // Real-time playback buffer: preparation copies samples off the callback,
+    // while processing copies prepared data without decoding or allocating.
+    juce::AudioBuffer<float> playbackSource(2, 6);
+    for (int i = 0; i < playbackSource.getNumSamples(); ++i) {
+        playbackSource.setSample(0, i, 0.1f * (float)(i + 1));
+        playbackSource.setSample(1, i, -0.1f * (float)(i + 1));
+    }
+    kubilay::audio::AudioPlaybackBuffer playbackBuffer;
+    check(playbackBuffer.prepare(playbackSource) && playbackBuffer.isPrepared() &&
+          playbackBuffer.getLengthInSamples() == 6,
+          "playback buffer prepares a copy of a non-empty stereo source");
+    playbackSource.clear();
+    playbackBuffer.start();
+    juce::AudioBuffer<float> playbackOutput(2, 4);
+    playbackOutput.clear();
+    playbackBuffer.process(playbackOutput, 0, 4);
+    check(std::abs(playbackOutput.getSample(0, 0) - 0.1f) < 0.0001f &&
+          std::abs(playbackOutput.getSample(1, 3) + 0.4f) < 0.0001f,
+          "playback buffer outputs prepared stereo samples in order");
+    playbackBuffer.process(playbackOutput, 0, 4);
+    check(std::abs(playbackOutput.getSample(0, 0) - 0.5f) < 0.0001f &&
+          std::abs(playbackOutput.getSample(0, 1) - 0.6f) < 0.0001f &&
+          playbackOutput.getMagnitude(2, 2) == 0.0f,
+          "playback buffer outputs the final samples then silence");
+    playbackBuffer.start();
+    playbackBuffer.process(playbackOutput, 0, 4);
+    check(std::abs(playbackOutput.getSample(0, 0) - 0.1f) < 0.0001f,
+          "playback buffer restarts from the beginning");
+    playbackBuffer.stop();
+    playbackBuffer.process(playbackOutput, 0, 4);
+    check(playbackOutput.getMagnitude(0, 0, 4) == 0.0f &&
+          playbackOutput.getMagnitude(1, 0, 4) == 0.0f,
+          "playback buffer stop command produces silence");
+    juce::AudioBuffer<float> monoPlaybackSource(1, 3);
+    monoPlaybackSource.setSample(0, 0, 0.25f);
+    monoPlaybackSource.setSample(0, 1, 0.5f);
+    monoPlaybackSource.setSample(0, 2, 0.75f);
+    check(playbackBuffer.prepare(monoPlaybackSource),
+          "playback buffer accepts mono source audio");
+    playbackBuffer.start();
+    playbackBuffer.process(playbackOutput, 0, 4);
+    check(std::abs(playbackOutput.getSample(0, 0) - 0.25f) < 0.0001f &&
+          std::abs(playbackOutput.getSample(1, 2) - 0.75f) < 0.0001f &&
+          playbackOutput.getMagnitude(3, 1) == 0.0f,
+          "mono playback is duplicated to stereo and padded with silence");
+
+    // Resampling converts source duration to the device rate without changing pitch/speed.
+    juce::AudioBuffer<float> resampleSource(1, 4);
+    resampleSource.setSample(0, 0, 0.0f); resampleSource.setSample(0, 1, 1.0f);
+    resampleSource.setSample(0, 2, 0.0f); resampleSource.setSample(0, 3, -1.0f);
+    check(playbackBuffer.prepareResampled(resampleSource, 24000.0, 48000.0) && playbackBuffer.getLengthInSamples() == 8,
+          "playback preparation resamples source audio to the device rate");
+    playbackBuffer.start();
+    juce::AudioBuffer<float> resampledOutput(2, 8);
+    playbackBuffer.process(resampledOutput, 0, 8);
+    check(std::abs(resampledOutput.getSample(0, 2) - 1.0f) < 0.0001f &&
+          std::abs(resampledOutput.getSample(0, 4)) < 0.0001f &&
+          std::abs(resampledOutput.getSample(0, 6) + 1.0f) < 0.0001f,
+          "linear resampling preserves expected sample positions and pitch timing");
+    check(!playbackBuffer.prepareResampled(resampleSource, 0.0, 48000.0),
+          "playback resampling rejects an invalid source sample rate");
+    check(playbackBuffer.prepareResampled(resampleSource, 24000.0, 48000.0, 3),
+          "Arrangement playback prepares a clip with a timeline start offset");
+    playbackBuffer.start();
+    juce::AudioBuffer<float> offsetOutput(2, 10);
+    playbackBuffer.process(offsetOutput, 0, 2);
+    check(offsetOutput.getMagnitude(0, 0, 2) == 0.0f &&
+          playbackBuffer.getPositionInSamples() == 2,
+          "timeline playback outputs silence before the clip start");
+    playbackBuffer.process(offsetOutput, 0, 10);
+    check(std::abs(offsetOutput.getSample(0, 0)) < 0.0001f &&
+          std::abs(offsetOutput.getSample(0, 1) - 0.0f) < 0.0001f &&
+          std::abs(offsetOutput.getSample(0, 2) - 0.5f) < 0.0001f,
+          "timeline playback begins the clip exactly after its scheduled silence");
+
+    auto invalidAudioProject = project;
+    invalidAudioProject.tempoBpm = 0.0;
+    juce::AudioBuffer<float> rejectedRender;
+    check(!kubilay::audio::renderProject(invalidAudioProject, 8000.0, rejectedRender, audioError),
+          "audio renderer rejects invalid project data");
+
+    // WAV export: verify a valid RIFF/WAVE container and non-empty PCM payload.
+    juce::MemoryBlock wavBytes;
+    std::string wavError;
+    check(kubilay::audio::exportWavFile(project, 8000.0, wavBytes, wavError),
+          "valid project exports to WAV");
+    check(wavBytes.getSize() > 44, "WAV export contains audio data");
+    if (wavBytes.getSize() >= 12) {
+        const auto* wavHeader = static_cast<const char*>(wavBytes.getData());
+        check(std::memcmp(wavHeader, "RIFF", 4) == 0 &&
+              std::memcmp(wavHeader + 8, "WAVE", 4) == 0,
+              "WAV export writes a RIFF/WAVE header");
+    }
+
+
+    // Sample library scan: inspect real audio files and report usable metadata.
+    const auto sampleFolder = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                  .getChildFile("kub1lay_sample_scan_test");
+    sampleFolder.deleteRecursively();
+    check(sampleFolder.createDirectory(), "temporary sample library folder is created");
+    const auto sampleFile = sampleFolder.getChildFile("test-kick.wav");
+    {
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::FileOutputStream> stream(sampleFile.createOutputStream());
+        check(stream != nullptr, "sample fixture output stream is created");
+        if (stream) {
+            std::unique_ptr<juce::AudioFormatWriter> writer(
+                wav.createWriterFor(stream.release(), 8000.0, 1u, 16,
+                                   juce::StringPairArray(), 0));
+            check(writer != nullptr, "sample fixture WAV writer is created");
+            if (writer) {
+                juce::AudioBuffer<float> fixture(1, 800);
+                fixture.clear();
+                for (int i = 0; i < fixture.getNumSamples(); ++i)
+                    fixture.setSample(0, i, 0.2f * std::sin(2.0 * 3.141592653589793 * 110.0 * i / 8000.0));
+                check(writer->writeFromAudioSampleBuffer(fixture, 0, fixture.getNumSamples()),
+                      "sample fixture WAV data is written");
+            }
+        }
+    }
+    // Reference audio import: decode a real WAV file and validate metadata.
+    juce::AudioBuffer<float> importedReference;
+    kubilay::audio::AudioFileInfo importedInfo;
+    std::string importError;
+    check(kubilay::audio::decodeAudioFile(sampleFile, importedReference, importedInfo, importError),
+          "audio importer decodes a WAV reference file");
+    check(importedInfo.channelCount == 1 && importedInfo.sampleRate == 8000.0 &&
+          importedInfo.durationSeconds > 0.09 && importedInfo.durationSeconds < 0.11,
+          "audio importer reports source metadata accurately");
+    check(importedReference.getNumChannels() == 1 && importedReference.getNumSamples() == 800,
+          "audio importer retains decoded sample data");
+    // Deterministic signal diagnostics: peak, RMS, DC offset and clipping ratio.
+    juce::AudioBuffer<float> diagnosticSignal(1, 4);
+    diagnosticSignal.setSample(0, 0, 1.0f);
+    diagnosticSignal.setSample(0, 1, -1.0f);
+    diagnosticSignal.setSample(0, 2, 0.5f);
+    diagnosticSignal.setSample(0, 3, -0.5f);
+    kubilay::audio::AudioSignalMetrics signalMetrics;
+    std::string signalAnalysisError;
+    check(kubilay::audio::analyzeAudioBuffer(diagnosticSignal, signalMetrics, signalAnalysisError),
+          "signal analyzer accepts a finite non-empty buffer");
+    check(std::abs(signalMetrics.peakAmplitude - 1.0f) < 0.0001f &&
+          std::abs(signalMetrics.rmsAmplitude - std::sqrt(0.625)) < 0.0001 &&
+          std::abs(signalMetrics.dcOffset) < 0.0001 &&
+          std::abs(signalMetrics.clippedSampleRatio - 0.5) < 0.0001,
+          "signal analyzer calculates peak, RMS, DC offset and clipping ratio");
+    // Waveform envelope: each point preserves the minimum and maximum sample
+    // across its time bucket and all channels.
+    juce::AudioBuffer<float> waveformSignal(1, 8);
+    const float waveformSamples[] = {-0.5f, 0.25f, -0.1f, 0.8f, 0.4f, -0.9f, 0.2f, 0.6f};
+    for (int i = 0; i < 8; ++i) waveformSignal.setSample(0, i, waveformSamples[i]);
+    std::vector<kubilay::audio::AudioWaveformPoint> waveform;
+    check(kubilay::audio::buildAudioWaveform(waveformSignal, 4, waveform, signalAnalysisError),
+          "waveform builder accepts a finite signal");
+    check(waveform.size() == 4, "waveform builder respects the requested point count");
+    if (waveform.size() == 4) {
+        check(std::abs(waveform[0].minimum + 0.5f) < 0.0001f &&
+              std::abs(waveform[0].maximum - 0.25f) < 0.0001f &&
+              std::abs(waveform[1].minimum + 0.1f) < 0.0001f &&
+              std::abs(waveform[1].maximum - 0.8f) < 0.0001f,
+              "waveform points preserve bucket extrema");
+        check(std::abs(waveform[2].minimum + 0.9f) < 0.0001f &&
+              std::abs(waveform[2].maximum - 0.4f) < 0.0001f,
+              "waveform envelope captures transients between peaks");
+    }
+    check(kubilay::audio::buildAudioWaveform(waveformSignal, 32, waveform, signalAnalysisError) &&
+          waveform.size() == 8,
+          "waveform builder caps output to available samples");
+    check(!kubilay::audio::buildAudioWaveform(waveformSignal, 0, waveform, signalAnalysisError) &&
+          waveform.empty(),
+          "waveform builder rejects a zero point limit");
+    juce::AudioBuffer<float> nonFiniteWaveform(1, 2);
+    nonFiniteWaveform.setSample(0, 0, 0.0f);
+    nonFiniteWaveform.setSample(0, 1, std::numeric_limits<float>::quiet_NaN());
+    check(!kubilay::audio::buildAudioWaveform(nonFiniteWaveform, 2, waveform, signalAnalysisError) &&
+          waveform.empty(),
+          "waveform builder rejects non-finite samples atomically");
+
+    juce::AudioBuffer<float> emptyDiagnosticSignal;
+    check(!kubilay::audio::analyzeAudioBuffer(emptyDiagnosticSignal, signalMetrics, signalAnalysisError),
+          "signal analyzer rejects an empty buffer");
+
+
+    // Project asset persistence: copy imported audio into Assets and retain a
+    // stable project-relative reference that survives JSON serialization.
+    const auto assetProjectFolder = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                        .getChildFile("kub1lay_project_asset_test");
+    const auto relocatedProjectFolder = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                            .getChildFile("kub1lay_project_asset_relocated");
+    assetProjectFolder.deleteRecursively();
+    relocatedProjectFolder.deleteRecursively();
+    auto assetProject = project;
+    std::string persistedAssetId;
+    check(kubilay::audio::importAudioReferenceIntoProject(
+              sampleFile, assetProjectFolder, assetProject, persistedAssetId, importError),
+          "WAV reference is copied into the project Assets folder");
+    check(!persistedAssetId.empty() && assetProject.assets.size() == 1,
+          "persisted reference is registered as a project asset");
+    check(kubilay::audio::addAudioReferenceClipToProject(
+              assetProject, persistedAssetId, "test-kick", 0.1, importError),
+          "persisted reference is added to the Arrangement");
+    const auto audioTrack = std::find_if(assetProject.tracks.begin(), assetProject.tracks.end(),
+        [](const Track& item) { return item.type == TrackType::Audio; });
+    check(audioTrack != assetProject.tracks.end() && audioTrack->clips.size() == 1,
+          "Arrangement creates one dedicated audio track and clip");
+    if (audioTrack != assetProject.tracks.end() && !audioTrack->clips.empty()) {
+        check(audioTrack->clips[0].sourceAssetId == persistedAssetId &&
+              audioTrack->clips[0].lengthTicks == 160,
+              "Arrangement clip references the saved asset and uses the source duration");
+    }
+    check(kubilay::audio::addAudioReferenceClipToProject(
+              assetProject, persistedAssetId, "test-kick", 0.1, importError),
+          "re-adding the same audio asset to Arrangement succeeds");
+    const auto deduplicatedAudioTrack = std::find_if(assetProject.tracks.begin(), assetProject.tracks.end(),
+        [](const Track& item) { return item.type == TrackType::Audio; });
+    check(deduplicatedAudioTrack != assetProject.tracks.end() &&
+          deduplicatedAudioTrack->clips.size() == 1,
+          "re-saving the same reference does not create duplicate Arrangement clips");
+    if (!assetProject.assets.empty()) {
+        const auto persistedFile = assetProjectFolder.getChildFile(assetProject.assets[0].relativePath);
+        check(persistedFile.existsAsFile() && persistedFile.getSize() == sampleFile.getSize(),
+              "project asset copy preserves the source file");
+        check(assetProject.assets[0].mediaType == "audio/wav" &&
+              !assetProject.assets[0].contentHash.empty(),
+              "project asset records media type and content hash");
+
+        std::string duplicateAssetId;
+        check(kubilay::audio::importAudioReferenceIntoProject(
+                  sampleFile, assetProjectFolder, assetProject, duplicateAssetId, importError),
+              "re-importing the same reference succeeds");
+        check(duplicateAssetId == persistedAssetId && assetProject.assets.size() == 1,
+              "identical reference audio reuses its asset instead of duplicating it");
+
+        Project assetRestored;
+        check(projectFromJson(projectToJson(assetProject), assetRestored, jsonError),
+              "project JSON stores and restores audio asset metadata");
+        check(assetRestored.assets.size() == 1 &&
+              assetRestored.assets[0].relativePath == assetProject.assets[0].relativePath &&
+              assetRestored.assets[0].contentHash == assetProject.assets[0].contentHash,
+              "audio asset identity and relative path survive project save/load");
+        const auto restoredAudioTrack = std::find_if(assetRestored.tracks.begin(), assetRestored.tracks.end(),
+            [](const Track& item) { return item.type == TrackType::Audio; });
+        check(restoredAudioTrack != assetRestored.tracks.end() &&
+              restoredAudioTrack->clips.size() == 1 &&
+              restoredAudioTrack->clips[0].sourceAssetId == persistedAssetId,
+              "Arrangement audio clip survives project JSON save/load");
+
+        check(kubilay::audio::copyProjectAssets(assetProject, assetProjectFolder,
+                                                relocatedProjectFolder, importError),
+              "project assets copy when saving into a different project folder");
+        check(relocatedProjectFolder.getChildFile(assetProject.assets[0].relativePath).existsAsFile(),
+              "relocated project contains its referenced audio asset");
+        juce::File resolvedAudioAsset;
+        check(kubilay::audio::resolveProjectAudioAsset(
+                  relocatedProjectFolder, assetRestored, persistedAssetId,
+                  resolvedAudioAsset, importError),
+              "reopened project resolves its audio asset from the project-relative path");
+        check(resolvedAudioAsset.existsAsFile() &&
+              resolvedAudioAsset.getFileName() == persistedFile.getFileName(),
+              "resolved project audio points to the copied WAV asset");
+        juce::AudioBuffer<float> reopenedAudio;
+        kubilay::audio::AudioFileInfo reopenedInfo;
+        check(kubilay::audio::decodeAudioFile(
+                  resolvedAudioAsset, reopenedAudio, reopenedInfo, importError),
+              "reopened project decodes its persisted WAV reference audio");
+        check(reopenedAudio.getNumChannels() == 1 && reopenedAudio.getNumSamples() == 800 &&
+              reopenedInfo.durationSeconds > 0.09 && reopenedInfo.durationSeconds < 0.11,
+              "reopened project restores the reference audio samples and duration");
+        auto corruptedAssetProject = relocatedProjectFolder.getChildFile(assetRestored.assets[0].relativePath);
+        check(corruptedAssetProject.replaceWithText("corrupted audio"),
+              "test can corrupt a copied project audio asset");
+        juce::File rejectedResolvedAsset;
+        check(!kubilay::audio::resolveProjectAudioAsset(
+                  relocatedProjectFolder, assetRestored, persistedAssetId,
+                  rejectedResolvedAsset, importError) &&
+              importError.find("hash") != std::string::npos,
+              "reopened project rejects an audio asset whose content hash changed");
+    }
+
+    // WAV export must resolve project-relative reference assets from the
+    // saved project folder, not the application's working directory.
+    auto audioExportProject = assetProject;
+    const auto exportAudioTrack = std::find_if(audioExportProject.tracks.begin(),
+        audioExportProject.tracks.end(),
+        [](const Track& item) { return item.type == TrackType::Audio; });
+    if (exportAudioTrack != audioExportProject.tracks.end())
+        exportAudioTrack->muted = false;
+    juce::MemoryBlock audioWavBytes;
+    check(kubilay::audio::exportWavFile(audioExportProject, 8000.0, assetProjectFolder,
+                                        audioWavBytes, importError),
+          "WAV export resolves imported Arrangement audio from the project Assets folder");
+    check(audioWavBytes.getSize() > 44,
+          "WAV export with reference audio writes a non-empty PCM payload");
+
+    // Use an audio-only project so existing MIDI tracks cannot contaminate
+    // assertions about the reference clip's start position, pan, or mute state.
+    if (audioTrack != assetProject.tracks.end() && !audioTrack->clips.empty()) {
+        auto audioOnlyProject = assetProject;
+        audioOnlyProject.tracks.clear();
+        audioOnlyProject.tracks.push_back(*audioTrack);
+        auto& isolatedAudioTrack = audioOnlyProject.tracks.front();
+        isolatedAudioTrack.clips[0].startTick = 160; // 100 ms at 100 BPM and 960 PPQ.
+        isolatedAudioTrack.pan = -1.0f;
+        isolatedAudioTrack.muted = false;
+        juce::AudioBuffer<float> referenceRender;
+        check(kubilay::audio::renderProject(audioOnlyProject, 8000.0, assetProjectFolder,
+                                            referenceRender, importError),
+              "offline renderer includes imported Arrangement audio assets");
+        check(referenceRender.getNumSamples() >= 1600,
+              "offline render duration includes the positioned audio clip");
+        check(referenceRender.getMagnitude(0, 800, 800) > 0.01f &&
+              referenceRender.getMagnitude(1, 800, 800) == 0.0f,
+              "audio clip respects its timeline start and track pan during rendering");
+        check(referenceRender.getMagnitude(0, 0, 700) == 0.0f,
+              "audio clip does not render before its Arrangement start");
+        isolatedAudioTrack.muted = true;
+        juce::AudioBuffer<float> mutedReferenceRender;
+        check(kubilay::audio::renderProject(audioOnlyProject, 8000.0, assetProjectFolder,
+                                            mutedReferenceRender, importError) &&
+              mutedReferenceRender.getMagnitude(0, mutedReferenceRender.getNumSamples()) == 0.0f &&
+              mutedReferenceRender.getMagnitude(1, mutedReferenceRender.getNumSamples()) == 0.0f,
+              "muted audio track is excluded from the offline mix");
+    }
+    assetProjectFolder.deleteRecursively();
+    relocatedProjectFolder.deleteRecursively();
+
+    // A short generated MP3 fixture exercises the complete reference-audio path.
+    const auto mp3TestFolder = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                  .getChildFile("kub1lay_mp3_reference_test");
+    const auto mp3ProjectFolder = mp3TestFolder.getChildFile("Project");
+    mp3TestFolder.deleteRecursively();
+    check(mp3TestFolder.createDirectory(), "temporary MP3 fixture folder is created");
+    const auto mp3File = mp3TestFolder.getChildFile("reference-test.mp3");
+    const juce::String mp3FixtureBase64 =
+        "//tQxAAACixDLlWUgAGBFWYjOtAAB6rDjjOF02TxocEIHFgfXh8YHEYEHonlsy5aD6g7E2vw+GBQFAQDAoJEDE5o0aNsH3iAEAQxOD/BB050+c5fznL+7p93Lg+D4Ph8EAxKAMH9IAEIAAEEABhqOhh7cQgAQxTkZGgxtMo1uIUAgcb7B0p2czA4omYlhMYRhIt7r9bBHQHT4DlEmC1fhah2jCiW/47hhhLiRHr/5ImReLxiXf/y6ZF4vIl0u/xEFQVER7/gqgBSsYA4AdmAPP/7UsQEggpgIRC98QABS4Shoc/sSAHZgTgFyYAgBPGAjgcBltKwGZHsKjmFcA3JgpAHOYEmBeGBUgUhgXIEUYBiAVQNRw6CztWZp1+qijh78q3/rXb9NWjq/enG///vAgijAIFMYDQzWeTa0KMIFDUTNgmcszTENTMIOBKD78E3uJNueDbdkz85LoO/GKewCdHCjOtysWo35Kjvw/d9BFx5Vjb0WfuXnNCAG/ormHu60dEwEkBSMBQAcTAcwLgwMgFvMHdEgDMuIzgzGMRmMG0B//tSxA+DyzRXCg/sRsGNCuEBz9RIOzZUoyQxNzXjlsk2A1DBZpsus9VNvpCr6cijaJnztYA3zHeINXvTkFfeitiWs5KPbfrXVsfv6N3NbUGDgQZLJJphPHJ6qYVsIWGj5wHxowghgYWGC/gdCgAGpF4BpNVgaQlQGVioAUDxQBFy4X02f7c59P1ntIux+YZXXsLkmPHNsb3yi1xlLtl77nNvyxuwgmMYm8j2ZQhRkUumB1wAyKq0ZMXmWohoDubz6GCWBipkH7CqZAIGBmCIgaT/+1LEDwIJzCMQzf9CQV0K4ZX9iNhsl5lSRxmZ3/BuyyBsDWey26X36PIXxfKPUjTOuR6e6j9/+zsvk2jJgvakPlW/ToLCAwDACZgGwBYYDmA3mBwAehhDoYiZwwvrmbhhiphEgIsfrem7xZsz8bHymcnpdh/5RT2CPqyfIq/rjaL709T+9GUd9d8kk0jbjb1e0Vo+f662IOq33/zdAAAxEGWMBnANzAGwBcwDIDgMFaBmjCahI4xuZSaMjnAPDAMgEcwBYAsMAOAAAcANCICJMP/7UsQaAAr8IRM18QACNMIlZz0wAAsADwcALsTkYYY13Hep3e/9n37Ff/KSHo6bldWr/omq0a+j3gAVhhhhAAgAAEgFBgropAAA4wmS5BYCkwswPDIIByYWZnALSL5nWAYDQFJECNbGgHs0V414Dcw4H8ApYDFx2f4lMVEZIPU/8NgJIToQRH/9x7NSDkTb//J81NicGgbEE///NMrok+V2N////RSNCo5cNM+j////+bldjdboFRzQ0z7f////////5uV2N2GDFcqu/4HxEhXi//tSxAWAC7zZTBmVgAAAADSDgAAEhr/VGui3U/w+CmlflQIw+ozH4/l47CWq2v/JJUsWl/UR/+TEE1DY7Ec//+fPmhuilUz/x//nVzjE4c0/Zt8CBcQhsED//lAZNgmLCUCAn//wSDZMQU1FMy4xMDCqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo=";
+    juce::MemoryOutputStream mp3Bytes;
+    check(juce::Base64::convertFromBase64(mp3Bytes, mp3FixtureBase64),
+          "generated MP3 fixture decodes from its test payload");
+    check(mp3File.replaceWithData(mp3Bytes.getData(), mp3Bytes.getDataSize()),
+          "generated MP3 fixture is written to disk");
+    juce::AudioBuffer<float> importedMp3;
+    kubilay::audio::AudioFileInfo mp3Info;
+    check(kubilay::audio::decodeAudioFile(mp3File, importedMp3, mp3Info, importError),
+          "audio importer decodes a real MP3 reference file");
+    check(mp3Info.format == "MP3" && mp3Info.sampleRate >= 8000.0 &&
+          mp3Info.durationSeconds > 0.0 && importedMp3.getNumSamples() > 0,
+          "MP3 importer reports valid format, sample rate and duration");
+    auto mp3Project = project;
+    std::string mp3AssetId;
+    check(kubilay::audio::importAudioReferenceIntoProject(
+              mp3File, mp3ProjectFolder, mp3Project, mp3AssetId, importError),
+          "MP3 reference is copied into the project Assets folder");
+    check(mp3Project.assets.size() == 1 && mp3Project.assets[0].mediaType == "audio/mpeg",
+          "MP3 project asset records the MPEG media type");
+    check(kubilay::audio::addAudioReferenceClipToProject(
+              mp3Project, mp3AssetId, "reference-test", mp3Info.durationSeconds, importError),
+          "MP3 reference creates an Arrangement audio clip");
+    Project restoredMp3Project;
+    check(projectFromJson(projectToJson(mp3Project), restoredMp3Project, jsonError),
+          "MP3 project metadata and Arrangement clip survive JSON save/load");
+    juce::File restoredMp3File;
+    check(kubilay::audio::resolveProjectAudioAsset(
+              mp3ProjectFolder, restoredMp3Project, mp3AssetId,
+              restoredMp3File, importError),
+          "reopened MP3 project resolves its persisted audio asset");
+    juce::AudioBuffer<float> reopenedMp3;
+    kubilay::audio::AudioFileInfo reopenedMp3Info;
+    check(kubilay::audio::decodeAudioFile(
+              restoredMp3File, reopenedMp3, reopenedMp3Info, importError),
+          "reopened MP3 project decodes its persisted reference audio");
+    check(reopenedMp3.getNumChannels() == importedMp3.getNumChannels() &&
+          reopenedMp3.getNumSamples() == importedMp3.getNumSamples() &&
+          reopenedMp3Info.format == "MP3",
+          "MP3 audio samples and metadata survive project close/reopen");
+    mp3TestFolder.deleteRecursively();
+
+    juce::AudioBuffer<float> rejectedReference;
+    kubilay::audio::AudioFileInfo rejectedInfo;
+    check(!kubilay::audio::decodeAudioFile(sampleFolder.getChildFile("missing.wav"),
+          rejectedReference, rejectedInfo, importError) && !importError.empty(),
+          "audio importer rejects missing files with an error");
+
+    const auto sampleScan = kubilay::audio::scanSampleLibrary(sampleFolder);
+    check(sampleScan.error.empty(), "valid sample folder scans without error");
+    check(sampleScan.samples.size() == 1, "sample scanner finds WAV audio");
+    if (!sampleScan.samples.empty()) {
+        check(sampleScan.samples[0].name == "test-kick" &&
+              sampleScan.samples[0].channelCount == 1 &&
+              sampleScan.samples[0].sampleRate == 8000.0,
+              "sample scanner reads name, channel count and sample rate");
+        check(sampleScan.samples[0].durationSeconds > 0.09 &&
+              sampleScan.samples[0].durationSeconds < 0.11,
+              "sample scanner calculates audio duration");
+    }
+    const auto limitedScan = kubilay::audio::scanSampleLibrary(sampleFolder, 1);
+    check(limitedScan.filesExamined <= 1, "sample scan respects the file-count safety limit");
+    const auto invalidScan = kubilay::audio::scanSampleLibrary(juce::File());
+    check(!invalidScan.error.empty(), "sample scanner rejects an invalid folder");
+
+    // One-shot sample playback: decode the WAV, resample to the output rate and
+    // shift pitch by MIDI semitones without using a synthetic oscillator.
+    kubilay::audio::SamplePlayer samplePlayer;
+    std::string samplePlayerError;
+    check(samplePlayer.load(sampleFile, samplePlayerError), "sample player loads a real WAV file");
+    check(samplePlayer.isLoaded() && samplePlayer.getSourceLength() == 800,
+          "sample player retains decoded audio data");
+    juce::AudioBuffer<float> rootPlayback;
+    check(samplePlayer.renderNote(45, 45, 8000.0, 1.0f, rootPlayback, samplePlayerError),
+          "sample player renders the root MIDI pitch");
+    check(rootPlayback.getNumChannels() == 2 && rootPlayback.getNumSamples() == 800,
+          "sample playback creates stereo audio at the expected duration");
+    float samplePeak = 0.0f;
+    for (int i = 0; i < rootPlayback.getNumSamples(); ++i)
+        samplePeak = std::max(samplePeak, std::abs(rootPlayback.getSample(0, i)));
+    check(samplePeak > 0.05f, "decoded sample playback contains audible audio");
+    juce::AudioBuffer<float> octavePlayback;
+    check(samplePlayer.renderNote(57, 45, 8000.0, 0.5f, octavePlayback, samplePlayerError),
+          "sample player renders a transposed MIDI pitch");
+    check(octavePlayback.getNumSamples() == 400,
+          "one-octave pitch increase halves one-shot sample duration");
+    juce::AudioBuffer<float> quietPlayback;
+    check(samplePlayer.renderNote(45, 45, 8000.0, 0.5f, quietPlayback, samplePlayerError),
+          "sample player renders reduced velocity");
+    check(std::abs(quietPlayback.getSample(0, 10) - rootPlayback.getSample(0, 10) * 0.5f) < 0.0001f,
+          "sample playback applies the requested velocity");
+    check(!samplePlayer.renderNote(128, 45, 8000.0, 1.0f, octavePlayback, samplePlayerError),
+          "sample player rejects MIDI pitches outside 0-127");
+
+    // Project integration: a clip asset ID resolves to a real WAV and replaces
+    // the synthetic oscillator path during offline rendering.
+    auto sampleProject = project;
+    sampleProject.assets.push_back(Asset{"asset-kick", "test-kick.wav", "audio/wav", ""});
+    sampleProject.tracks[0].clips[0].sourceAssetId = "asset-kick";
+    sampleProject.tracks[0].clips[0].notes[0].noteNumber = 45;
+    juce::AudioBuffer<float> sampleProjectRender;
+    check(kubilay::audio::renderProject(sampleProject, 8000.0, sampleFolder,
+                                        sampleProjectRender, audioError),
+          "audio engine resolves and renders a clip's assigned sample asset");
+    float integratedSamplePeak = 0.0f;
+    for (int ch = 0; ch < sampleProjectRender.getNumChannels(); ++ch)
+        for (int i = 0; i < sampleProjectRender.getNumSamples(); ++i)
+            integratedSamplePeak = std::max(integratedSamplePeak,
+                                             std::abs(sampleProjectRender.getSample(ch, i)));
+    check(integratedSamplePeak > 0.01f,
+          "sample asset integration produces audible stereo output");
+
+    auto missingSampleProject = sampleProject;
+    missingSampleProject.assets[0].relativePath = "missing-sample.wav";
+    juce::AudioBuffer<float> missingSampleRender;
+    check(!kubilay::audio::renderProject(missingSampleProject, 8000.0, sampleFolder,
+                                         missingSampleRender, audioError),
+          "audio engine reports a missing assigned sample instead of silently synthesizing");
+
+    samplePlayer.unload();
+    check(!samplePlayer.isLoaded(), "sample player releases decoded audio data");
+
+    sampleFolder.deleteRecursively();
+
+    if (failures != 0) {
+        std::cerr << failures << " project model test(s) failed.\n";
+        return 1;
+    }
+
+    std::cout << "Core project model and JSON persistence checks passed.\n";
+    return 0;
+}

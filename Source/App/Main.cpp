@@ -46,7 +46,6 @@ public:
         addAndMakeVisible(soloTrackButton);
         addAndMakeVisible(gainSlider);
         addAndMakeVisible(panSlider);
-        addAndMakeVisible(outputBusSelector);
 
         arrangementButton.setButtonText("ARRANGEMENT");
         pianoRollButton.setButtonText("PIANO ROLL");
@@ -72,21 +71,6 @@ public:
         panSlider.setRange(-1.0, 1.0, 0.01);
         panSlider.setTextBoxStyle(Slider::TextBoxLeft, false, 42, 22);
         panSlider.setNumDecimalPlacesToDisplay(2);
-        outputBusSelector.setTextWhenNothingSelected("Output: Master");
-        outputBusSelector.setTooltip("Route the selected track to Master or a Bus track.");
-        outputBusSelector.onChange = [this] {
-            if (!hasSelectedTrack()) return;
-            const int selectedId = outputBusSelector.getSelectedId();
-            project.tracks[(size_t)selectedTrackIndex].outputBusId.clear();
-            if (selectedId > 1) {
-                const int targetIndex = selectedId - 2;
-                if (targetIndex >= 0 && targetIndex < (int)project.tracks.size())
-                    project.tracks[(size_t)selectedTrackIndex].outputBusId = project.tracks[(size_t)targetIndex].id;
-            }
-            showStatus(outputBusSelector.getText() == "Master"
-                ? "Selected track routed to Master."
-                : "Selected track output routing updated.");
-        };
         muteTrackButton.onClick = [this] {
             if (!hasSelectedTrack()) return;
             project.tracks[(size_t)selectedTrackIndex].muted = muteTrackButton.getToggleState();
@@ -339,7 +323,6 @@ public:
         soloTrackButton.setBounds(258, 142, 62, 24);
         gainSlider.setBounds(330, 142, 190, 24);
         panSlider.setBounds(530, 142, 150, 24);
-        outputBusSelector.setBounds(690, 142, 220, 24);
         tempoLabel.setBounds(getWidth() - 430, 29, 42, 24);
         tempoSlider.setBounds(getWidth() - 390, 24, 190, 30);
     }
@@ -829,32 +812,8 @@ private:
         soloTrackButton.setEnabled(available);
         gainSlider.setEnabled(available);
         panSlider.setEnabled(available);
-        outputBusSelector.setEnabled(available);
-        outputBusSelector.clear(dontSendNotification);
-        outputBusSelector.addItem("Master", 1);
         if (!available) return;
         const auto& track = project.tracks[(size_t)selectedTrackIndex];
-        int selectedOutputId = 1;
-        for (int i = 0; i < (int)project.tracks.size(); ++i) {
-            const auto& candidate = project.tracks[(size_t)i];
-            if (candidate.type != core::TrackType::Bus || i == selectedTrackIndex)
-                continue;
-            bool wouldCycle = false;
-            std::string nextId = candidate.id;
-            for (int hop = 0; hop <= (int)project.tracks.size() && !nextId.empty(); ++hop) {
-                if (nextId == track.id) { wouldCycle = true; break; }
-                const auto next = std::find_if(project.tracks.begin(), project.tracks.end(),
-                    [&nextId](const core::Track& item) { return item.id == nextId; });
-                if (next == project.tracks.end()) break;
-                nextId = next->outputBusId;
-            }
-            if (wouldCycle) continue;
-            const int itemId = i + 2;
-            outputBusSelector.addItem(candidate.name.empty() ? "Bus " + String(i + 1)
-                                                               : String(candidate.name), itemId);
-            if (candidate.id == track.outputBusId) selectedOutputId = itemId;
-        }
-        outputBusSelector.setSelectedId(selectedOutputId, dontSendNotification);
         muteTrackButton.setToggleState(track.muted, dontSendNotification);
         soloTrackButton.setToggleState(track.solo, dontSendNotification);
         gainSlider.setValue(track.gainDb, dontSendNotification);
@@ -942,7 +901,6 @@ private:
     TextButton saveButton, openButton, importMidiButton, exportMidiButton, exportWavButton, importReferenceButton, scanSamplesButton;
     TextButton playButton, stopButton, muteTrackButton, soloTrackButton;
     Slider gainSlider, panSlider;
-    ComboBox outputBusSelector;
     ThreadPool importJobs{1};
     AudioBuffer<float> referenceAudio;
     kubilay::audio::AudioPlaybackBuffer playbackBuffer;
