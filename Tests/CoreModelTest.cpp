@@ -1287,6 +1287,38 @@ int main() {
               grid.beatTimesSeconds == preservedGrid,
               "negative onset strength is rejected without replacing the previous beat grid");
 
+        // Bar-grid inference should identify repeated strong downbeat accents.
+        std::vector<OnsetEvent> barAccents;
+        BeatGrid syntheticBeatGrid;
+        syntheticBeatGrid.bpm = 120.0;
+        syntheticBeatGrid.phaseSeconds = 0.1;
+        syntheticBeatGrid.confidence = 0.95f;
+        for (std::size_t i = 0; i < 32; ++i) {
+            const double beatTime = 0.1 + static_cast<double>(i) * 0.5;
+            syntheticBeatGrid.beatTimesSeconds.push_back(beatTime);
+            OnsetEvent accent;
+            accent.frameIndex = i;
+            accent.timeSeconds = beatTime;
+            accent.strength = (i % 4 == 0) ? 2.0f : 0.5f;
+            barAccents.push_back(accent);
+        }
+        BarGrid bars;
+        check(estimateBarGrid(barAccents, syntheticBeatGrid, 4, bars, tempoError),
+              "bar-grid estimator accepts a valid four-beat meter");
+        check(bars.beatsPerBar == 4 && bars.downbeatBeatIndex == 0 &&
+              bars.barStartTimesSeconds.size() == 8 && bars.confidence > 0.70f,
+              "bar-grid estimator locates repeated downbeat accents in 4/4");
+        const auto preservedBars = bars.barStartTimesSeconds;
+        check(!estimateBarGrid(barAccents, syntheticBeatGrid, 1, bars, tempoError) &&
+              bars.barStartTimesSeconds == preservedBars,
+              "unsupported meter leaves the previous bar grid unchanged");
+
+        auto invalidBeatGrid = syntheticBeatGrid;
+        invalidBeatGrid.beatTimesSeconds[5] += 0.1;
+        check(!estimateBarGrid(barAccents, invalidBeatGrid, 4, bars, tempoError) &&
+              bars.barStartTimesSeconds == preservedBars,
+              "irregular beat positions are rejected without replacing the previous bar grid");
+
         // Validate common musical tempos across a broad operating range.
         const double referenceTempos[] = {60.0, 90.0, 120.0, 140.0, 160.0};
         for (const double referenceBpm : referenceTempos) {

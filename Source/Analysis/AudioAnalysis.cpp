@@ -405,4 +405,102 @@ bool estimateBeatGrid(const std::vector<OnsetEvent>& onsets,
     return true;
 }
 
+
+
+bool estimateBarGrid(const std::vector<OnsetEvent>& onsets,
+                     const BeatGrid& beatGrid,
+                     std::size_t beatsPerBar,
+                     BarGrid& destination,
+                     std::string& error) {
+    if (beatsPerBar < 2 || beatsPerBar > 12 ||
+        !std::isfinite(beatGrid.bpm) || beatGrid.bpm < 30.0 || beatGrid.bpm > 300.0 ||
+        !std::isfinite(beatGrid.phaseSeconds) || beatGrid.phaseSeconds < 0.0 ||
+        !std::isfinite(beatGrid.confidence) || beatGrid.confidence < 0.0f ||
+        beatGrid.confidence > 1.0f || beatGrid.beatTimesSeconds.size() < beatsPerBar * 2) {
+        error = "Bar-grid estimation requires a valid beat grid and between 2 and 12 beats per bar.";
+        return false;
+    }
+
+    const double beatSeconds = 60.0 / beatGrid.bpm;
+    for (std::size_t i = 0; i < beatGrid.beatTimesSeconds.size(); ++i) {
+        const double time = beatGrid.beatTimesSeconds[i];
+        if (!std::isfinite(time) || time < 0.0 ||
+            (i > 0 && std::abs((time - beatGrid.beatTimesSeconds[i - 1]) - beatSeconds) > 1.0e-5)) {
+            error = "Bar-grid estimation requires finite, evenly spaced beat positions.";
+            return false;
+        }
+    }
+    for (std::size_t i = 0; i < onsets.size(); ++i) {
+        if (!std::isfinite(onsets[i].timeSeconds) || onsets[i].timeSeconds < 0.0 ||
+            !std::isfinite(onsets[i].strength) || onsets[i].strength < 0.0f ||
+            (i > 0 && onsets[i].timeSeconds <= onsets[i - 1].timeSeconds)) {
+            error = "Bar-grid estimation requires finite, increasing onset times and finite non-negative strengths.";
+            return false;
+        }
+    }
+    if (onsets.empty()) {
+        error = "Bar-grid estimation requires onset accents.";
+        return false;
+    }
+
+    std::vector<double> accentByBeat(beatGrid.beatTimesSeconds.size(), 0.0);
+    for (const auto& onset : onsets) {
+        const double relative = (onset.timeSeconds - beatGrid.beatTimesSeconds.front()) / beatSeconds;
+        const long long nearest = static_cast<long long>(std::llround(relative));
+        if (nearest < 0 || static_cast<std::size_t>(nearest) >= accentByBeat.size())
+            continue;
+        const double beatTime = beatGrid.beatTimesSeconds[static_cast<std::size_t>(nearest)];
+        if (std::abs(onset.timeSeconds - beatTime) <= std::max(0.04, beatSeconds * 0.18))
+            accentByBeat[static_cast<std::size_t>(nearest)] += onset.strength;
+    }
+
+    std::vector<double> phaseScores(beatsPerBar, 0.0);
+    std::vector<std::size_t> phaseCounts(beatsPerBar, 0);
+    for (std::size_t beat = 0; beat < accentByBeat.size(); ++beat) {
+        const std::size_t phase = beat % beatsPerBar;
+        phaseScores[phase] += accentByBeat[beat];
+        ++phaseCounts[phase];
+    }
+    for (std::size_t phase = 0; phase < beatsPerBar; ++phase) {
+        if (phaseCounts[phase] > 0)
+            phaseScores[phase] /= static_cast<double>(phaseCounts[phase]);
+    }
+
+    std::size_t bestPhase = 0;
+    double bestScore = -1.0;
+    double secondScore = -1.0;
+    for (std::size_t phase = 0; phase < beatsPerBar; ++phase) {
+        if (phaseScores[phase] > bestScore) {
+            secondScore = bestScore;
+            bestScore = phaseScores[phase];
+            bestPhase = phase;
+        } else if (phaseScores[phase] > secondScore) {
+            secondScore = phaseScores[phase];
+        }
+    }
+    if (bestScore <= 1.0e-12) {
+        error = "Bar-grid estimation found no usable onset accents on the beat grid.";
+        return false;
+    }
+
+    const double contrast = secondScore > 0.0
+        ? (bestScore - secondScore) / bestScore : 1.0;
+    BarGrid candidate;
+    candidate.beatsPerBar = beatsPerBar;
+    candidate.downbeatBeatIndex = bestPhase;
+    candidate.confidence = static_cast<float>(std::clamp(contrast, 0.0, 1.0));
+
+    for (std::size_t beat = bestPhase; beat < beatGrid.beatTimesSeconds.size(); beat += beatsPerBar)
+        candidate.barStartTimesSeconds.push_back(beatGrid.beatTimesSeconds[beat]);
+
+    if (candidate.barStartTimesSeconds.size() < 2) {
+        error = "Bar-grid estimation found fewer than two bar starts in the available beat range.";
+        return false;
+    }
+
+    destination = std::move(candidate);
+    error.clear();
+    return true;
+}
+
 } // namespace kubilay::analysis

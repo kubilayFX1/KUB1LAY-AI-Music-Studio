@@ -84,4 +84,19 @@ bool estimateBeatGrid(const std::vector<OnsetEvent>& onsets,
                       BeatGrid& destination,
                       std::string& error);
 
+
+struct BarGrid {
+    std::size_t beatsPerBar = 4;
+    std::size_t downbeatBeatIndex = 0;
+    float confidence = 0.0f;
+    std::vector<double> barStartTimesSeconds;
+};
+
+// Estimates the metrical downbeat phase from onset accents on an existing beat grid.
+bool estimateBarGrid(const std::vector<OnsetEvent>& onsets,
+                     const BeatGrid& beatGrid,
+                     std::size_t beatsPerBar,
+                     BarGrid& destination,
+                     std::string& error);
+
 } // namespace kubilay::analysis
