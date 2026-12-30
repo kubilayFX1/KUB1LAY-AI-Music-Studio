@@ -46,6 +46,9 @@ public:
         addAndMakeVisible(soloTrackButton);
         addAndMakeVisible(gainSlider);
         addAndMakeVisible(panSlider);
+        addAndMakeVisible(outputBusLabel);
+        addAndMakeVisible(outputBusSelector);
+        addAndMakeVisible(addBusButton);
 
         arrangementButton.setButtonText("ARRANGEMENT");
         pianoRollButton.setButtonText("PIANO ROLL");
@@ -60,6 +63,27 @@ public:
         playButton.setButtonText("PLAY");
         stopButton.setButtonText("STOP");
         scanSamplesButton.setButtonText("SCAN SAMPLES");
+        addBusButton.setButtonText("+ BUS");
+        outputBusLabel.setText("OUTPUT", dontSendNotification);
+        outputBusLabel.setColour(Label::textColourId, Colour(0xffaab0ca));
+        outputBusLabel.setFont(FontOptions(10.0f, Font::bold));
+        outputBusSelector.setTextWhenNothingSelected("Master");
+        outputBusSelector.onChange = [this]
+        {
+            if (!hasSelectedTrack()) return;
+            const int itemId = outputBusSelector.getSelectedId();
+            std::string route;
+            if (itemId > 1) {
+                const int busIndex = itemId - 2;
+                if (busIndex >= 0 && busIndex < (int)project.tracks.size() &&
+                    project.tracks[(size_t)busIndex].type == core::TrackType::Bus &&
+                    busIndex != selectedTrackIndex)
+                    route = project.tracks[(size_t)busIndex].id;
+            }
+            project.tracks[(size_t)selectedTrackIndex].outputBusId = route;
+            showStatus(route.empty() ? "Selected track routed to Master."
+                                     : "Selected track output routed to Bus.");
+        };
         muteTrackButton.setButtonText("MUTE");
         soloTrackButton.setButtonText("SOLO");
         muteTrackButton.setClickingTogglesState(true);
@@ -104,6 +128,7 @@ public:
         arrangementButton.onClick = [this] { pianoMode = false; updateButtons(); repaint(); };
         pianoRollButton.onClick = [this] { pianoMode = true; updateButtons(); repaint(); };
         addTrackButton.onClick = [this] { addTrack(); };
+        addBusButton.onClick = [this] { addBus(); };
         addNoteButton.onClick = [this] { addNote(); };
         saveButton.onClick = [this] { chooseSaveProject(); };
         openButton.onClick = [this] { chooseOpenProject(); };
@@ -306,6 +331,7 @@ public:
     {
         arrangementButton.setBounds(30, 78, 130, 34);
         pianoRollButton.setBounds(168, 78, 112, 34);
+        addBusButton.setBounds(getWidth() - 410, 78, 88, 34);
         addTrackButton.setBounds(getWidth() - 310, 78, 92, 34);
         addNoteButton.setBounds(getWidth() - 210, 78, 82, 34);
         saveButton.setBounds(30, 116, 72, 28);
@@ -323,6 +349,8 @@ public:
         soloTrackButton.setBounds(258, 142, 62, 24);
         gainSlider.setBounds(330, 142, 190, 24);
         panSlider.setBounds(530, 142, 150, 24);
+        outputBusLabel.setBounds(690, 142, 52, 24);
+        outputBusSelector.setBounds(744, 142, 220, 24);
         tempoLabel.setBounds(getWidth() - 430, 29, 42, 24);
         tempoSlider.setBounds(getWidth() - 390, 24, 190, 30);
     }
@@ -812,12 +840,32 @@ private:
         soloTrackButton.setEnabled(available);
         gainSlider.setEnabled(available);
         panSlider.setEnabled(available);
-        if (!available) return;
+        outputBusSelector.setEnabled(available);
+        if (!available) {
+            outputBusSelector.clear(dontSendNotification);
+            outputBusSelector.addItem("Master", 1);
+            return;
+        }
+
         const auto& track = project.tracks[(size_t)selectedTrackIndex];
         muteTrackButton.setToggleState(track.muted, dontSendNotification);
         soloTrackButton.setToggleState(track.solo, dontSendNotification);
         gainSlider.setValue(track.gainDb, dontSendNotification);
         panSlider.setValue(track.pan, dontSendNotification);
+
+        outputBusSelector.clear(dontSendNotification);
+        outputBusSelector.addItem("Master", 1);
+        int selectedRouteId = 1;
+        for (int i = 0; i < (int)project.tracks.size(); ++i) {
+            const auto& candidate = project.tracks[(size_t)i];
+            if (candidate.type != core::TrackType::Bus || i == selectedTrackIndex)
+                continue;
+            const int itemId = i + 2;
+            outputBusSelector.addItem(candidate.name, itemId);
+            if (candidate.id == track.outputBusId)
+                selectedRouteId = itemId;
+        }
+        outputBusSelector.setSelectedId(selectedRouteId, dontSendNotification);
     }
 
     void refreshTrackSelector()
@@ -864,6 +912,15 @@ private:
         repaint();
     }
 
+    void addBus()
+    {
+        const int count = 1 + (int)std::count_if(project.tracks.begin(), project.tracks.end(),
+            [](const core::Track& track) { return track.type == core::TrackType::Bus; });
+        addTrackWithName("BUS " + String(count), core::TrackType::Bus);
+        showStatus("Added BUS " + String(count) + ". Select a track and choose its output.");
+        repaint();
+    }
+
     void ensureClip(core::Track& track)
     {
         if (!track.clips.empty())
@@ -899,7 +956,9 @@ private:
     ComboBox trackSelector;
     TextButton arrangementButton, pianoRollButton, addTrackButton, addNoteButton;
     TextButton saveButton, openButton, importMidiButton, exportMidiButton, exportWavButton, importReferenceButton, scanSamplesButton;
-    TextButton playButton, stopButton, muteTrackButton, soloTrackButton;
+    TextButton playButton, stopButton, muteTrackButton, soloTrackButton, addBusButton;
+    Label outputBusLabel;
+    ComboBox outputBusSelector;
     Slider gainSlider, panSlider;
     ThreadPool importJobs{1};
     AudioBuffer<float> referenceAudio;
