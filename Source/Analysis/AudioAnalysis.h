@@ -38,4 +38,20 @@ bool buildAnalysisFrames(const MonoAnalysisBuffer& source,
                          std::vector<AnalysisFrame>& destination,
                          std::string& error);
 
+
+struct OnsetEvent {
+    std::size_t frameIndex = 0;
+    std::size_t startSample = 0;
+    double timeSeconds = 0.0;
+    float strength = 0.0f;
+};
+
+// Detects positive frame-to-frame RMS rises using an adaptive mean/stddev
+// threshold. Adjacent candidates are reduced to local maxima.
+bool detectOnsets(const std::vector<AnalysisFrame>& frames,
+                  float thresholdMultiplier,
+                  std::size_t minSeparationFrames,
+                  std::vector<OnsetEvent>& destination,
+                  std::string& error);
+
 } // namespace kubilay::analysis

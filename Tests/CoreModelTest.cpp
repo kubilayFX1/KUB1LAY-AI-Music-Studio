@@ -1100,6 +1100,43 @@ int main() {
               "non-finite source samples are rejected without replacing frame results");
     }
 
+
+    // Adaptive onset detection marks local positive RMS-flux peaks.
+    {
+        using namespace kubilay::analysis;
+        std::vector<AnalysisFrame> frames(8);
+        const float levels[] = {0.0f, 0.0f, 0.1f, 0.8f, 0.1f, 0.1f, 0.7f, 0.1f};
+        for (std::size_t i = 0; i < frames.size(); ++i) {
+            frames[i].startSample = i * 256;
+            frames[i].startTimeSeconds = static_cast<double>(i) * 0.005333333333;
+            frames[i].rms = levels[i];
+        }
+        std::vector<OnsetEvent> onsets;
+        std::string onsetError;
+        check(detectOnsets(frames, 0.5f, 2, onsets, onsetError),
+              "onset detector accepts valid monotonic analysis frames");
+        check(onsets.size() == 2, "onset detector finds two separated energy-rise peaks");
+        if (onsets.size() == 2) {
+            check(onsets[0].frameIndex == 3 && onsets[1].frameIndex == 6,
+                  "onset detector reports the expected local maxima");
+            check(onsets[0].startSample == 768 && onsets[1].startSample == 1536 &&
+                  onsets[0].strength > onsets[1].strength,
+                  "onset events retain sample positions and relative rise strength");
+        }
+
+        const auto previousOnsets = onsets;
+        check(!detectOnsets(frames, -1.0f, 2, onsets, onsetError) &&
+              onsets.size() == previousOnsets.size(),
+              "negative onset threshold is rejected without replacing prior results");
+        auto invalidFrames = frames;
+        invalidFrames[4].startTimeSeconds = invalidFrames[3].startTimeSeconds;
+        check(!detectOnsets(invalidFrames, 0.5f, 2, onsets, onsetError) &&
+              onsets.size() == previousOnsets.size(),
+              "non-monotonic frame timestamps are rejected atomically");
+        check(!detectOnsets(std::vector<AnalysisFrame>(2), 0.5f, 1, onsets, onsetError),
+              "onset detector rejects insufficient frame history");
+    }
+
     if (failures != 0) {
         std::cerr << failures << " project model test(s) failed.\n";
         return 1;

@@ -124,4 +124,65 @@ bool buildAnalysisFrames(const MonoAnalysisBuffer& source,
     return true;
 }
 
+
+bool detectOnsets(const std::vector<AnalysisFrame>& frames,
+                  float thresholdMultiplier,
+                  std::size_t minSeparationFrames,
+                  std::vector<OnsetEvent>& destination,
+                  std::string& error) {
+    if (!std::isfinite(thresholdMultiplier) || thresholdMultiplier < 0.0f ||
+        minSeparationFrames == 0) {
+        error = "Onset detection requires a non-negative finite threshold and positive minimum separation.";
+        return false;
+    }
+    if (frames.size() < 3) {
+        error = "Onset detection requires at least three analysis frames.";
+        return false;
+    }
+
+    std::vector<float> flux(frames.size(), 0.0f);
+    double sum = 0.0;
+    double sumSquares = 0.0;
+    for (std::size_t i = 0; i < frames.size(); ++i) {
+        const auto& frame = frames[i];
+        if (!std::isfinite(frame.rms) || frame.rms < 0.0f ||
+            !std::isfinite(frame.startTimeSeconds) || frame.startTimeSeconds < 0.0 ||
+            (i > 0 && (frame.startSample <= frames[i - 1].startSample ||
+                       frame.startTimeSeconds <= frames[i - 1].startTimeSeconds))) {
+            error = "Onset detection received invalid or non-monotonic analysis frames.";
+            return false;
+        }
+        if (i > 0) {
+            flux[i] = std::max(0.0f, frame.rms - frames[i - 1].rms);
+            sum += flux[i];
+            sumSquares += static_cast<double>(flux[i]) * flux[i];
+        }
+    }
+
+    const double count = static_cast<double>(frames.size() - 1);
+    const double mean = sum / count;
+    const double variance = std::max(0.0, sumSquares / count - mean * mean);
+    const double threshold = mean + static_cast<double>(thresholdMultiplier) * std::sqrt(variance);
+
+    std::vector<OnsetEvent> candidate;
+    std::size_t lastAccepted = 0;
+    bool hasAccepted = false;
+    for (std::size_t i = 1; i + 1 < frames.size(); ++i) {
+        if (static_cast<double>(flux[i]) <= threshold ||
+            flux[i] < flux[i - 1] || flux[i] <= flux[i + 1])
+            continue;
+        if (hasAccepted && i - lastAccepted < minSeparationFrames)
+            continue;
+
+        candidate.push_back(OnsetEvent{i, frames[i].startSample,
+                                       frames[i].startTimeSeconds, flux[i]});
+        lastAccepted = i;
+        hasAccepted = true;
+    }
+
+    destination.swap(candidate);
+    error.clear();
+    return true;
+}
+
 } // namespace kubilay::analysis
