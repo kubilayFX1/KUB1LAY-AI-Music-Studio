@@ -1308,6 +1308,29 @@ int main() {
         check(bars.beatsPerBar == 4 && bars.downbeatBeatIndex == 0 &&
               bars.barStartTimesSeconds.size() == 8 && bars.confidence > 0.70f,
               "bar-grid estimator locates repeated downbeat accents in 4/4");
+        // One unusually loud syncopated bar must not outweigh the repeated
+        // downbeat pattern across quieter bars.
+        std::vector<OnsetEvent> dynamicBarAccents;
+        BeatGrid dynamicBeatGrid;
+        dynamicBeatGrid.bpm = 120.0;
+        dynamicBeatGrid.phaseSeconds = 0.1;
+        dynamicBeatGrid.confidence = 0.95f;
+        for (std::size_t i = 0; i < 32; ++i) {
+            const double beatTime = 0.1 + static_cast<double>(i) * 0.5;
+            dynamicBeatGrid.beatTimesSeconds.push_back(beatTime);
+            OnsetEvent accent;
+            accent.frameIndex = i;
+            accent.timeSeconds = beatTime;
+            accent.strength = (i % 4 == 0) ? 2.0f : 0.25f;
+            if (i / 4 == 2 && i % 4 == 1)
+                accent.strength = 50.0f;
+            dynamicBarAccents.push_back(accent);
+        }
+        BarGrid dynamicBars;
+        check(estimateBarGrid(dynamicBarAccents, dynamicBeatGrid, 4, dynamicBars, tempoError) &&
+              dynamicBars.downbeatBeatIndex == 0,
+              "bar-grid phase resists one unusually loud syncopated bar");
+
         const auto preservedBars = bars.barStartTimesSeconds;
         check(!estimateBarGrid(barAccents, syntheticBeatGrid, 1, bars, tempoError) &&
               bars.barStartTimesSeconds == preservedBars,

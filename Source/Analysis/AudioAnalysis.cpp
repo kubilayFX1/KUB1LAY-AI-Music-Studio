@@ -454,12 +454,22 @@ bool estimateBarGrid(const std::vector<OnsetEvent>& onsets,
             accentByBeat[static_cast<std::size_t>(nearest)] += onset.strength;
     }
 
+    // Normalize accent energy inside each bar so one unusually loud bar
+    // cannot overpower the repeated metrical pattern across quieter bars.
     std::vector<double> phaseScores(beatsPerBar, 0.0);
     std::vector<std::size_t> phaseCounts(beatsPerBar, 0);
-    for (std::size_t beat = 0; beat < accentByBeat.size(); ++beat) {
-        const std::size_t phase = beat % beatsPerBar;
-        phaseScores[phase] += accentByBeat[beat];
-        ++phaseCounts[phase];
+    const std::size_t completeBarCount = accentByBeat.size() / beatsPerBar;
+    for (std::size_t bar = 0; bar < completeBarCount; ++bar) {
+        const std::size_t firstBeat = bar * beatsPerBar;
+        double barAccentTotal = 0.0;
+        for (std::size_t phase = 0; phase < beatsPerBar; ++phase)
+            barAccentTotal += accentByBeat[firstBeat + phase];
+        if (barAccentTotal <= 1.0e-12)
+            continue;
+        for (std::size_t phase = 0; phase < beatsPerBar; ++phase) {
+            phaseScores[phase] += accentByBeat[firstBeat + phase] / barAccentTotal;
+            ++phaseCounts[phase];
+        }
     }
     for (std::size_t phase = 0; phase < beatsPerBar; ++phase) {
         if (phaseCounts[phase] > 0)
