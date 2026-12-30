@@ -1165,6 +1165,24 @@ int main() {
               std::abs(estimate.bpm - 120.0) < 0.01,
               "tempo estimator compensates for a missed beat using interval multiples");
 
+        // A long gap caused by several consecutive missed attacks should not
+        // force the estimator to abandon an otherwise stable pulse.
+        std::vector<OnsetEvent> sparseOnsets;
+        for (std::size_t i = 0; i < 19; ++i) {
+            if (i >= 4 && i <= 8)
+                continue;
+            OnsetEvent event;
+            event.frameIndex = i;
+            event.startSample = i * 1000;
+            event.timeSeconds = static_cast<double>(i) * (60.0 / 90.0);
+            event.strength = 1.0f;
+            sparseOnsets.push_back(event);
+        }
+        check(estimateTempo(sparseOnsets, 40.0, 200.0, estimate, tempoError) &&
+              std::abs(estimate.bpm - 90.0) < 0.05 &&
+              estimate.confidence > 0.95f,
+              "tempo estimator recovers a stable pulse across a six-beat onset gap");
+
         // Validate common musical tempos across a broad operating range.
         const double referenceTempos[] = {60.0, 90.0, 120.0, 140.0, 160.0};
         for (const double referenceBpm : referenceTempos) {

@@ -212,9 +212,12 @@ bool estimateTempo(const std::vector<OnsetEvent>& onsets,
 
     struct Interval { double seconds; };
     std::vector<Interval> intervals;
+    // Keep longer gaps: real performances can contain several missed attacks
+    // between detected onsets. The BPM range provides a bounded, musical limit.
+    const double maximumIntervalSeconds = std::max(3.0, 8.0 * 60.0 / minimumBpm);
     for (std::size_t i = 1; i < onsets.size(); ++i) {
         const double delta = onsets[i].timeSeconds - onsets[i - 1].timeSeconds;
-        if (delta >= 0.20 && delta <= 3.0)
+        if (delta >= 0.20 && delta <= maximumIntervalSeconds)
             intervals.push_back({delta});
     }
     if (intervals.size() < 2) {
@@ -226,7 +229,7 @@ bool estimateTempo(const std::vector<OnsetEvent>& onsets,
     double bestScore = -1.0;
     double bestTotalWeight = 0.0;
     for (const auto& seed : intervals) {
-        for (int multiple = 1; multiple <= 4; ++multiple) {
+        for (int multiple = 1; multiple <= 8; ++multiple) {
             const double seedBpm = 60.0 * multiple / seed.seconds;
             if (seedBpm < minimumBpm || seedBpm > maximumBpm)
                 continue;
@@ -236,7 +239,7 @@ bool estimateTempo(const std::vector<OnsetEvent>& onsets,
             double weightedBeatDenominator = 0.0;
             for (const auto& interval : intervals) {
                 const int beats = static_cast<int>(std::round(interval.seconds / seedBeatSeconds));
-                if (beats < 1 || beats > 4)
+                if (beats < 1 || beats > 8)
                     continue;
                 const double weight = 1.0 / std::sqrt(static_cast<double>(beats));
                 weightedBeatNumerator += weight * beats * interval.seconds;
