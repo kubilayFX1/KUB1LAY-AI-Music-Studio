@@ -1308,6 +1308,17 @@ int main() {
         check(bars.beatsPerBar == 4 && bars.downbeatBeatIndex == 0 &&
               bars.barStartTimesSeconds.size() == 8 && bars.confidence > 0.70f,
               "bar-grid estimator locates repeated downbeat accents in 4/4");
+
+        // Downbeat contrast cannot make the bar grid more certain than its
+        // underlying beat grid.
+        auto uncertainBeatGrid = syntheticBeatGrid;
+        uncertainBeatGrid.confidence = 0.4f;
+        BarGrid uncertainBars;
+        check(estimateBarGrid(barAccents, uncertainBeatGrid, 4,
+                              uncertainBars, tempoError) &&
+              uncertainBars.confidence <= uncertainBeatGrid.confidence &&
+              uncertainBars.confidence > 0.25f,
+              "bar-grid confidence is bounded by the underlying beat-grid confidence");
         // One unusually loud syncopated bar must not outweigh the repeated
         // downbeat pattern across quieter bars.
         std::vector<OnsetEvent> dynamicBarAccents;

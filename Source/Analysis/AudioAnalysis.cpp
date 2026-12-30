@@ -503,7 +503,9 @@ bool estimateBarGrid(const std::vector<OnsetEvent>& onsets,
     BarGrid candidate;
     candidate.beatsPerBar = beatsPerBar;
     candidate.downbeatBeatIndex = bestPhase;
-    candidate.confidence = static_cast<float>(std::clamp(contrast, 0.0, 1.0));
+    // Bar confidence is bounded by the confidence of the beat grid it depends on.
+    candidate.confidence = static_cast<float>(std::clamp(contrast, 0.0, 1.0)) *
+                           beatGrid.confidence;
 
     // Only publish bars whose full beat range is present. A final downbeat
     // near the end of the clip is not a complete bar and must not be exposed
