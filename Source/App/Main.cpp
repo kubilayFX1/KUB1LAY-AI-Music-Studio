@@ -257,17 +257,31 @@ public:
             g.setColour(Colour(0xffaab0ca));
             g.setFont(FontOptions(8.0f, Font::bold));
             g.drawText(label, (int)meterX - 14, (int)y - 2, 10, 10, Justification::centredLeft);
+            const auto levelToMeterPosition = [](float level)
+            {
+                if (!std::isfinite(level) || level <= 0.001f)
+                    return 0.0f;
+                const float db = Decibels::gainToDecibels(level, -60.0f);
+                return jlimit(0.0f, 1.0f, (db + 60.0f) / 60.0f);
+            };
             g.setColour(Colour(0xff252b40));
             g.fillRoundedRectangle(meterX, y, meterWidth, 6.0f, 2.0f);
-            const float fill = jlimit(0.0f, 1.0f, peak);
+            // Calibrated reference marks: -60, -48, -36, -24, -18, -12, -6 and 0 dB.
+            constexpr float meterDbMarks[] = {-60.0f, -48.0f, -36.0f, -24.0f, -18.0f, -12.0f, -6.0f, 0.0f};
+            for (const float markDb : meterDbMarks) {
+                const float markX = meterX + meterWidth * ((markDb + 60.0f) / 60.0f);
+                g.setColour(Colour(0xff59617b));
+                g.drawVerticalLine((int)std::round(markX), y - 1.0f, y + 7.0f);
+            }
+            const float fill = levelToMeterPosition(peak);
             g.setColour(peak >= 1.0f ? Colour(0xffe05265) : Colour(0xff55c99a));
             if (fill > 0.0f)
                 g.fillRoundedRectangle(meterX, y, meterWidth * fill, 6.0f, 2.0f);
-            const float rmsX = meterX + meterWidth * jlimit(0.0f, 1.0f, rms);
+            const float rmsX = meterX + meterWidth * levelToMeterPosition(rms);
             g.setColour(Colour(0xff56bde8));
             g.drawLine(rmsX, y - 1.0f, rmsX, y + 7.0f, 1.5f);
             if (peakHold > 0.0f) {
-                const float holdX = meterX + meterWidth * jlimit(0.0f, 1.0f, peakHold);
+                const float holdX = meterX + meterWidth * levelToMeterPosition(peakHold);
                 g.setColour(Colour(0xfff2efff));
                 g.drawLine(holdX, y - 1.0f, holdX, y + 7.0f, 1.5f);
             }
