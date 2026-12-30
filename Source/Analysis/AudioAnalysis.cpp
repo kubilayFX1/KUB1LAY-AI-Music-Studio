@@ -227,11 +227,32 @@ bool estimateTempo(const std::vector<OnsetEvent>& onsets,
     double bestTotalWeight = 0.0;
     for (const auto& seed : intervals) {
         for (int multiple = 1; multiple <= 4; ++multiple) {
-            const double candidateBpm = 60.0 * multiple / seed.seconds;
-            if (candidateBpm < minimumBpm || candidateBpm > maximumBpm)
+            const double seedBpm = 60.0 * multiple / seed.seconds;
+            if (seedBpm < minimumBpm || seedBpm > maximumBpm)
                 continue;
 
-            const double beatSeconds = 60.0 / candidateBpm;
+            const double seedBeatSeconds = 60.0 / seedBpm;
+            double weightedBeatNumerator = 0.0;
+            double weightedBeatDenominator = 0.0;
+            for (const auto& interval : intervals) {
+                const int beats = static_cast<int>(std::round(interval.seconds / seedBeatSeconds));
+                if (beats < 1 || beats > 4)
+                    continue;
+                const double weight = 1.0 / std::sqrt(static_cast<double>(beats));
+                weightedBeatNumerator += weight * beats * interval.seconds;
+                weightedBeatDenominator += weight * beats * beats;
+            }
+            if (weightedBeatDenominator <= 0.0)
+                continue;
+
+            // Refine the seed using a weighted least-squares fit. This reduces
+            // BPM bias from quantized or slightly jittered onset timestamps.
+            const double beatSeconds = weightedBeatNumerator / weightedBeatDenominator;
+            const double candidateBpm = 60.0 / beatSeconds;
+            if (!std::isfinite(candidateBpm) ||
+                candidateBpm < minimumBpm || candidateBpm > maximumBpm)
+                continue;
+
             const double tolerance = std::max(0.025, beatSeconds * 0.08);
             double score = 0.0;
             double totalWeight = 0.0;

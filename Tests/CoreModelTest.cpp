@@ -1203,6 +1203,24 @@ int main() {
               estimate.confidence > 0.95f,
               "tempo estimate remains stable under small alternating onset timing jitter");
 
+        // Weighted least-squares refinement should recover tempo from
+        // alternating early/late onset timing without inheriting seed bias.
+        std::vector<OnsetEvent> quantizedJitterOnsets;
+        const double jitterPattern[] = {0.0, 0.012, -0.006, 0.008, -0.010, 0.004};
+        for (std::size_t i = 0; i < 31; ++i) {
+            OnsetEvent event;
+            event.frameIndex = i;
+            event.startSample = i * 1000;
+            event.timeSeconds = static_cast<double>(i) * (60.0 / 127.0) +
+                                jitterPattern[i % 6];
+            event.strength = 1.0f;
+            quantizedJitterOnsets.push_back(event);
+        }
+        check(estimateTempo(quantizedJitterOnsets, 80.0, 180.0, estimate, tempoError) &&
+              std::abs(estimate.bpm - 127.0) < 0.8 &&
+              estimate.confidence > 0.90f,
+              "weighted tempo refinement recovers the reference BPM from alternating onset jitter");
+
         // The requested BPM window must constrain candidate selection.
         check(estimateTempo(onsets, 100.0, 180.0, estimate, tempoError) &&
               estimate.bpm >= 100.0 && estimate.bpm <= 180.0 &&
