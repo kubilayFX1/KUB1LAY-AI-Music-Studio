@@ -236,6 +236,17 @@ public:
         const float meterX = (float)getWidth() - 218.0f;
         const float leftMeterY = 173.0f;
         const float rightMeterY = 182.0f;
+
+        // Numeric labels make the calibrated meter marks readable at a glance.
+        constexpr float meterLabelDbValues[] = {-60.0f, -36.0f, -18.0f, -6.0f, 0.0f};
+        g.setColour(Colour(0xff858ba8));
+        g.setFont(FontOptions(7.5f, Font::bold));
+        for (const float markDb : meterLabelDbValues) {
+            const float markX = meterX + meterWidth * ((markDb + 60.0f) / 60.0f);
+            const String label = markDb == 0.0f ? "0" : String((int)markDb);
+            g.drawText(label, (int)std::round(markX) - 10, 151, 20, 10,
+                       Justification::centred);
+        }
         g.setColour(Colour(0xffaab0ca));
         g.setFont(FontOptions(9.0f, Font::bold));
         const float peakDb = masterPeak > 0.000001f ? Decibels::gainToDecibels(masterPeak) : -120.0f;
