@@ -1,4 +1,5 @@
 #include <juce_gui_extra/juce_gui_extra.h>
+#include <juce_audio_utils/juce_audio_utils.h>
 #include "../Core/ProjectModel.h"
 #include "../Core/ProjectJson.h"
 #include "../IO/MidiFileIO.h"
@@ -12,7 +13,7 @@ namespace core = kubilay::core;
 
 namespace
 {
-class StudioWorkspace final : public Component
+class StudioWorkspace final : public AudioAppComponent
 {
 public:
     StudioWorkspace()
@@ -88,7 +89,22 @@ public:
         addTrackWithName("808", core::TrackType::Bass);
         updateButtons();
         setSize(1180, 720);
+        setAudioChannels(0, 2);
     }
+
+    ~StudioWorkspace() override
+    {
+        shutdownAudio();
+    }
+
+    void prepareToPlay(int, double) override {}
+
+    void getNextAudioBlock(const AudioSourceChannelInfo& bufferToFill) override
+    {
+        bufferToFill.clearActiveBufferRegion();
+    }
+
+    void releaseResources() override {}
 
     void paint(Graphics& g) override
     {
