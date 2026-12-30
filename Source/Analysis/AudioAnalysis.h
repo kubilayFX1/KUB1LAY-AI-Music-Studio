@@ -54,4 +54,19 @@ bool detectOnsets(const std::vector<AnalysisFrame>& frames,
                   std::vector<OnsetEvent>& destination,
                   std::string& error);
 
+
+struct TempoEstimate {
+    double bpm = 0.0;
+    float confidence = 0.0f;
+    std::size_t intervalCount = 0;
+};
+
+// Estimates tempo from onset intervals. Candidate beat multiples are tested
+// explicitly so missed beats do not automatically halve the detected tempo.
+bool estimateTempo(const std::vector<OnsetEvent>& onsets,
+                   double minimumBpm,
+                   double maximumBpm,
+                   TempoEstimate& destination,
+                   std::string& error);
+
 } // namespace kubilay::analysis

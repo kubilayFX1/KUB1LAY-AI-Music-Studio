@@ -185,4 +185,87 @@ bool detectOnsets(const std::vector<AnalysisFrame>& frames,
     return true;
 }
 
+
+bool estimateTempo(const std::vector<OnsetEvent>& onsets,
+                   double minimumBpm,
+                   double maximumBpm,
+                   TempoEstimate& destination,
+                   std::string& error) {
+    if (!std::isfinite(minimumBpm) || !std::isfinite(maximumBpm) ||
+        minimumBpm < 30.0 || maximumBpm > 300.0 ||
+        minimumBpm >= maximumBpm) {
+        error = "Tempo estimation requires a valid BPM range between 30 and 300.";
+        return false;
+    }
+    if (onsets.size() < 3) {
+        error = "Tempo estimation requires at least three onset events.";
+        return false;
+    }
+
+    for (std::size_t i = 0; i < onsets.size(); ++i) {
+        if (!std::isfinite(onsets[i].timeSeconds) || onsets[i].timeSeconds < 0.0 ||
+            (i > 0 && onsets[i].timeSeconds <= onsets[i - 1].timeSeconds)) {
+            error = "Tempo estimation requires finite, strictly increasing onset times.";
+            return false;
+        }
+    }
+
+    struct Interval { double seconds; };
+    std::vector<Interval> intervals;
+    for (std::size_t i = 1; i < onsets.size(); ++i) {
+        const double delta = onsets[i].timeSeconds - onsets[i - 1].timeSeconds;
+        if (delta >= 0.20 && delta <= 3.0)
+            intervals.push_back({delta});
+    }
+    if (intervals.size() < 2) {
+        error = "Tempo estimation requires at least two usable onset intervals.";
+        return false;
+    }
+
+    double bestBpm = 0.0;
+    double bestScore = -1.0;
+    double bestTotalWeight = 0.0;
+    for (const auto& seed : intervals) {
+        for (int multiple = 1; multiple <= 4; ++multiple) {
+            const double candidateBpm = 60.0 * multiple / seed.seconds;
+            if (candidateBpm < minimumBpm || candidateBpm > maximumBpm)
+                continue;
+
+            const double beatSeconds = 60.0 / candidateBpm;
+            const double tolerance = std::max(0.025, beatSeconds * 0.08);
+            double score = 0.0;
+            double totalWeight = 0.0;
+            for (const auto& interval : intervals) {
+                const int beats = static_cast<int>(std::round(interval.seconds / beatSeconds));
+                if (beats < 1 || beats > 4)
+                    continue;
+                const double residual = std::abs(interval.seconds - beats * beatSeconds);
+                const double normalized = residual / tolerance;
+                const double fit = std::exp(-0.5 * normalized * normalized);
+                const double weight = 1.0 / std::sqrt(static_cast<double>(beats));
+                score += fit * weight;
+                totalWeight += weight;
+            }
+            if (totalWeight > 0.0 && score > bestScore) {
+                bestScore = score;
+                bestTotalWeight = totalWeight;
+                bestBpm = candidateBpm;
+            }
+        }
+    }
+
+    if (bestBpm == 0.0 || bestTotalWeight <= 0.0) {
+        error = "No tempo candidate was found in the requested BPM range.";
+        return false;
+    }
+
+    TempoEstimate candidate;
+    candidate.bpm = bestBpm;
+    candidate.confidence = static_cast<float>(std::clamp(bestScore / bestTotalWeight, 0.0, 1.0));
+    candidate.intervalCount = intervals.size();
+    destination = candidate;
+    error.clear();
+    return true;
+}
+
 } // namespace kubilay::analysis

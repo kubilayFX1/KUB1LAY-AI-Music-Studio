@@ -1137,6 +1137,45 @@ int main() {
               "onset detector rejects insufficient frame history");
     }
 
+
+    // Tempo estimation evaluates beat multiples instead of blindly selecting
+    // the strongest slower periodicity (the classic half-tempo failure).
+    {
+        using namespace kubilay::analysis;
+        std::vector<OnsetEvent> onsets;
+        for (std::size_t i = 0; i < 9; ++i) {
+            OnsetEvent event;
+            event.frameIndex = i;
+            event.startSample = i * 22050;
+            event.timeSeconds = static_cast<double>(i) * 0.5;
+            event.strength = 1.0f;
+            onsets.push_back(event);
+        }
+        TempoEstimate estimate;
+        std::string tempoError;
+        check(estimateTempo(onsets, 40.0, 240.0, estimate, tempoError),
+              "tempo estimator accepts evenly spaced beat onsets");
+        check(std::abs(estimate.bpm - 120.0) < 0.01 &&
+              estimate.confidence > 0.99f && estimate.intervalCount == 8,
+              "120 BPM onset intervals are reported as 120 BPM, not half tempo");
+
+        auto missedBeatOnsets = onsets;
+        missedBeatOnsets.erase(missedBeatOnsets.begin() + 1);
+        check(estimateTempo(missedBeatOnsets, 40.0, 240.0, estimate, tempoError) &&
+              std::abs(estimate.bpm - 120.0) < 0.01,
+              "tempo estimator compensates for a missed beat using interval multiples");
+
+        const auto previousBpm = estimate.bpm;
+        auto invalidOnsets = onsets;
+        invalidOnsets[3].timeSeconds = invalidOnsets[2].timeSeconds;
+        check(!estimateTempo(invalidOnsets, 40.0, 240.0, estimate, tempoError) &&
+              estimate.bpm == previousBpm,
+              "non-monotonic onset times are rejected without replacing prior tempo");
+
+        check(!estimateTempo(onsets, 240.0, 40.0, estimate, tempoError),
+              "invalid tempo range is rejected");
+    }
+
     if (failures != 0) {
         std::cerr << failures << " project model test(s) failed.\n";
         return 1;
