@@ -253,13 +253,21 @@ public:
         }
         g.setColour(Colour(0xffaab0ca));
         g.setFont(FontOptions(9.0f, Font::bold));
-        const float peakDb = masterPeak > 0.000001f ? Decibels::gainToDecibels(masterPeak) : -120.0f;
-        const float peakHoldDb = masterPeakHold > 0.000001f ? Decibels::gainToDecibels(masterPeakHold) : -120.0f;
-        const float leftRmsDb = leftRms > 0.000001f ? Decibels::gainToDecibels(leftRms) : -120.0f;
-        const float rightRmsDb = rightRms > 0.000001f ? Decibels::gainToDecibels(rightRms) : -120.0f;
-        const String meterReadout = "MASTER PK " + String(peakDb, 1) + " HOLD " +
-            String(peakHoldDb, 1) + " L/R RMS " + String(leftRmsDb, 1) + "/" +
-            String(rightRmsDb, 1) + " dB";
+        const auto toMeterDb = [](float level)
+        {
+            return level > 0.000001f ? Decibels::gainToDecibels(level) : -120.0f;
+        };
+        const float peakDb = toMeterDb(masterPeak);
+        const float peakHoldDb = toMeterDb(masterPeakHold);
+        const float leftPeakDb = toMeterDb(leftPeak);
+        const float rightPeakDb = toMeterDb(rightPeak);
+        const float leftRmsDb = toMeterDb(leftRms);
+        const float rightRmsDb = toMeterDb(rightRms);
+        const String meterReadout = "M PK " + String(peakDb, 1) + " HOLD " +
+            String(peakHoldDb, 1) + "  L PK " + String(leftPeakDb, 1) +
+            " R PK " + String(rightPeakDb, 1) + "  RMS " +
+            String(leftRmsDb, 1) + "/" + String(rightRmsDb, 1) + " dB";
+        g.setFont(FontOptions(7.5f, Font::bold));
         g.drawText(meterReadout, (int)meterX - 360, 168, 355, 16, Justification::right);
         if (masterClipping) {
             g.setColour(Colour(0xffe05265));
