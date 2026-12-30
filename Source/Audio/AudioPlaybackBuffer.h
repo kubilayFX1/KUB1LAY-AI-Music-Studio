@@ -25,6 +25,8 @@ public:
     bool isPlaying() const noexcept { return publishedPlaying.load(std::memory_order_acquire); }
     float getPeakLevel() const noexcept { return publishedPeak.load(std::memory_order_acquire); }
     float getRmsLevel() const noexcept { return publishedRms.load(std::memory_order_acquire); }
+    float getPeakHoldLevel() const noexcept { return publishedPeakHold.load(std::memory_order_acquire); }
+    bool hasClipped() const noexcept { return publishedClipping.load(std::memory_order_acquire); }
 
 private:
     juce::AudioBuffer<float> buffer;
@@ -34,6 +36,8 @@ private:
     std::atomic<bool> publishedPlaying{false};
     std::atomic<float> publishedPeak{0.0f};
     std::atomic<float> publishedRms{0.0f};
+    std::atomic<float> publishedPeakHold{0.0f};
+    std::atomic<bool> publishedClipping{false};
     bool playing = false; // Audio-thread owned.
     std::atomic<bool> restartRequested{false};
     std::atomic<bool> stopRequested{false};

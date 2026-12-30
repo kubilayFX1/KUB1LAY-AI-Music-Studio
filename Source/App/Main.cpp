@@ -215,21 +215,34 @@ public:
 
         const float masterPeak = playbackBuffer.getPeakLevel();
         const float masterRms = playbackBuffer.getRmsLevel();
+        const float masterPeakHold = playbackBuffer.getPeakHoldLevel();
+        const bool masterClipping = playbackBuffer.hasClipped();
         const float meterWidth = 180.0f;
         const float meterX = (float)getWidth() - 218.0f;
         const float meterY = 174.0f;
         g.setColour(Colour(0xffaab0ca));
         g.setFont(FontOptions(9.0f, Font::bold));
         const float peakDb = masterPeak > 0.000001f ? Decibels::gainToDecibels(masterPeak) : -120.0f;
+        const float peakHoldDb = masterPeakHold > 0.000001f ? Decibels::gainToDecibels(masterPeakHold) : -120.0f;
         const float rmsDb = masterRms > 0.000001f ? Decibels::gainToDecibels(masterRms) : -120.0f;
-        g.drawText("MASTER  PK " + String(peakDb, 1) + " dB  RMS " + String(rmsDb, 1) + " dB",
-                   (int)meterX - 185, 168, 180, 16, Justification::right);
+        const String meterReadout = "MASTER  PK " + String(peakDb, 1) + "  HOLD " +
+            String(peakHoldDb, 1) + "  RMS " + String(rmsDb, 1) + " dB";
+        g.drawText(meterReadout, (int)meterX - 300, 168, 295, 16, Justification::right);
+        if (masterClipping) {
+            g.setColour(Colour(0xffe05265));
+            g.drawText("CLIP", (int)meterX + 128, 168, 48, 16, Justification::right);
+        }
         g.setColour(Colour(0xff252b40));
         g.fillRoundedRectangle(meterX, meterY, meterWidth, 8.0f, 3.0f);
         const float meterFill = jlimit(0.0f, 1.0f, masterPeak);
         g.setColour(masterPeak >= 1.0f ? Colour(0xffe05265) : Colour(0xff55c99a));
         if (meterFill > 0.0f)
             g.fillRoundedRectangle(meterX, meterY, meterWidth * meterFill, 8.0f, 3.0f);
+        if (masterPeakHold > 0.0f) {
+            const float holdX = meterX + meterWidth * jlimit(0.0f, 1.0f, masterPeakHold);
+            g.setColour(Colour(0xfff2efff));
+            g.drawLine(holdX, meterY - 2.0f, holdX, meterY + 10.0f, 2.0f);
+        }
 
         g.setColour(Colour(0xffaab0ca));
         g.setFont(FontOptions(12.0f, Font::bold));

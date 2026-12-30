@@ -17,6 +17,8 @@ bool AudioPlaybackBuffer::prepare(const juce::AudioBuffer<float>& source) noexce
     publishedPlaying.store(false, std::memory_order_release);
     publishedPeak.store(0.0f, std::memory_order_release);
     publishedRms.store(0.0f, std::memory_order_release);
+    publishedPeakHold.store(0.0f, std::memory_order_release);
+    publishedClipping.store(false, std::memory_order_release);
 
     if (source.getNumChannels() <= 0 || source.getNumSamples() <= 0) {
         buffer.setSize(0, 0);
@@ -90,6 +92,8 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
     if (restartRequested.exchange(false, std::memory_order_acq_rel)) {
         position = 0;
         playing = true;
+        publishedPeakHold.store(0.0f, std::memory_order_release);
+        publishedClipping.store(false, std::memory_order_release);
     }
     if (!playing) {
         publishedPosition.store(position, std::memory_order_release);
@@ -135,6 +139,11 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
         }
     }
     publishedPeak.store(peak, std::memory_order_release);
+    const float previousPeakHold = publishedPeakHold.load(std::memory_order_relaxed);
+    if (peak > previousPeakHold)
+        publishedPeakHold.store(peak, std::memory_order_release);
+    if (peak >= 1.0f)
+        publishedClipping.store(true, std::memory_order_release);
     publishedRms.store(sampleCount > 0 ? static_cast<float>(std::sqrt(sumSquares / sampleCount)) : 0.0f,
                         std::memory_order_release);
     publishedPosition.store(position, std::memory_order_release);

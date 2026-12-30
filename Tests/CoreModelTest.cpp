@@ -433,6 +433,8 @@ int main() {
     playbackBuffer.process(playbackOutput, 0, 4);
     check(std::abs(playbackOutput.getSample(0, 0) - 0.1f) < 0.0001f,
           "playback buffer restarts from the beginning");
+    check(std::abs(playbackBuffer.getPeakHoldLevel() - 0.4f) < 0.0001f,
+          "peak hold resets on restart and tracks the new playback peak");
     playbackBuffer.stop();
     playbackBuffer.process(playbackOutput, 0, 4);
     check(playbackOutput.getMagnitude(0, 0, 4) == 0.0f &&
@@ -440,6 +442,8 @@ int main() {
           "playback buffer stop command produces silence");
     check(playbackBuffer.getPeakLevel() == 0.0f && playbackBuffer.getRmsLevel() == 0.0f,
           "playback meter resets to silence after stop");
+    check(std::abs(playbackBuffer.getPeakHoldLevel() - 0.6f) < 0.0001f,
+          "peak hold retains the highest block level after playback stops");
     juce::AudioBuffer<float> monoPlaybackSource(1, 3);
     monoPlaybackSource.setSample(0, 0, 0.25f);
     monoPlaybackSource.setSample(0, 1, 0.5f);
@@ -452,6 +456,25 @@ int main() {
           std::abs(playbackOutput.getSample(1, 2) - 0.75f) < 0.0001f &&
           playbackOutput.getMagnitude(3, 1) == 0.0f,
           "mono playback is duplicated to stereo and padded with silence");
+
+    // Peak hold and clipping latch are published without callback-side allocation.
+    juce::AudioBuffer<float> clippingSource(2, 4);
+    clippingSource.setSample(0, 0, 1.2f);
+    clippingSource.setSample(1, 0, -1.1f);
+    clippingSource.setSample(0, 1, 0.25f);
+    clippingSource.setSample(1, 1, -0.25f);
+    kubilay::audio::AudioPlaybackBuffer clippingBuffer;
+    check(clippingBuffer.prepare(clippingSource), "clipping meter prepares test audio");
+    clippingBuffer.start();
+    juce::AudioBuffer<float> clippingOutput(2, 4);
+    clippingBuffer.process(clippingOutput, 0, 2);
+    check(clippingBuffer.hasClipped() &&
+          std::abs(clippingBuffer.getPeakHoldLevel() - 1.2f) < 0.0001f,
+          "master clipping latch and peak hold detect over-range samples");
+    clippingBuffer.stop();
+    clippingBuffer.process(clippingOutput, 0, 2);
+    check(clippingBuffer.hasClipped(),
+          "master clipping warning remains latched after playback stops");
 
     // Resampling converts source duration to the device rate without changing pitch/speed.
     juce::AudioBuffer<float> resampleSource(1, 4);
