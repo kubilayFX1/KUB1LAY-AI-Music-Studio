@@ -394,13 +394,18 @@ int main() {
     check(audioWavBytes.getSize() > 44,
           "WAV export with reference audio writes a non-empty PCM payload");
 
-    // Offline render must include the saved Arrangement audio clip at its
-    // timeline position, honour track pan, and omit muted audio tracks.
+    // Use an audio-only project so existing MIDI tracks cannot contaminate
+    // assertions about the reference clip's start position, pan, or mute state.
     if (audioTrack != assetProject.tracks.end() && !audioTrack->clips.empty()) {
-        audioTrack->clips[0].startTick = 160; // 100 ms at 100 BPM and 960 PPQ.
-        audioTrack->pan = -1.0f;
+        auto audioOnlyProject = assetProject;
+        audioOnlyProject.tracks.clear();
+        audioOnlyProject.tracks.push_back(*audioTrack);
+        auto& isolatedAudioTrack = audioOnlyProject.tracks.front();
+        isolatedAudioTrack.clips[0].startTick = 160; // 100 ms at 100 BPM and 960 PPQ.
+        isolatedAudioTrack.pan = -1.0f;
+        isolatedAudioTrack.muted = false;
         juce::AudioBuffer<float> referenceRender;
-        check(kubilay::audio::renderProject(assetProject, 8000.0, assetProjectFolder,
+        check(kubilay::audio::renderProject(audioOnlyProject, 8000.0, assetProjectFolder,
                                             referenceRender, importError),
               "offline renderer includes imported Arrangement audio assets");
         check(referenceRender.getNumSamples() >= 1600,
@@ -410,9 +415,9 @@ int main() {
               "audio clip respects its timeline start and track pan during rendering");
         check(referenceRender.getMagnitude(0, 0, 700) == 0.0f,
               "audio clip does not render before its Arrangement start");
-        audioTrack->muted = true;
+        isolatedAudioTrack.muted = true;
         juce::AudioBuffer<float> mutedReferenceRender;
-        check(kubilay::audio::renderProject(assetProject, 8000.0, assetProjectFolder,
+        check(kubilay::audio::renderProject(audioOnlyProject, 8000.0, assetProjectFolder,
                                             mutedReferenceRender, importError) &&
               mutedReferenceRender.getMagnitude(0, mutedReferenceRender.getNumSamples()) == 0.0f &&
               mutedReferenceRender.getMagnitude(1, mutedReferenceRender.getNumSamples()) == 0.0f,
