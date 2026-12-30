@@ -238,13 +238,17 @@ public:
         const float rightMeterY = 182.0f;
 
         // Numeric labels make the calibrated meter marks readable at a glance.
-        constexpr float meterLabelDbValues[] = {-60.0f, -36.0f, -18.0f, -6.0f, 0.0f};
+        // Label every calibrated reference tick while keeping the close high-end
+        // labels narrow enough to avoid collisions on the 180 px meter.
+        constexpr float meterLabelDbValues[] = {
+            -60.0f, -48.0f, -36.0f, -24.0f, -18.0f, -12.0f, -6.0f, 0.0f
+        };
         g.setColour(Colour(0xff858ba8));
-        g.setFont(FontOptions(7.5f, Font::bold));
+        g.setFont(FontOptions(6.5f, Font::bold));
         for (const float markDb : meterLabelDbValues) {
             const float markX = meterX + meterWidth * ((markDb + 60.0f) / 60.0f);
             const String label = markDb == 0.0f ? "0" : String((int)markDb);
-            g.drawText(label, (int)std::round(markX) - 10, 151, 20, 10,
+            g.drawText(label, (int)std::round(markX) - 9, 151, 18, 10,
                        Justification::centred);
         }
         g.setColour(Colour(0xffaab0ca));
