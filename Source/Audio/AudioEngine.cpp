@@ -1,5 +1,6 @@
 #include "AudioEngine.h"
 #include "SamplePlayer.h"
+#include "../IO/AudioFileIO.h"
 
 #include <algorithm>
 #include <cmath>
@@ -71,6 +72,12 @@ bool renderProject(const core::Project& project, double sampleRate,
     long double maxEndSeconds = 0.0;
     for (const auto& track : project.tracks) {
         for (const auto& clip : track.clips) {
+            if (track.type == core::TrackType::Audio && !clip.sourceAssetId.empty()) {
+                const long double endTick = (long double)clip.startTick + clip.lengthTicks;
+                const long double seconds = endTick * 60.0L /
+                    ((long double)project.ppq * (long double)project.tempoBpm);
+                maxEndSeconds = std::max(maxEndSeconds, seconds);
+            }
             for (const auto& note : clip.notes) {
                 const long double endTick = (long double)clip.startTick + note.startTick + note.lengthTicks;
                 const long double seconds = endTick * 60.0L /
@@ -92,10 +99,16 @@ bool renderProject(const core::Project& project, double sampleRate,
     // Decode each referenced file once per render. The cache is local to this offline
     // operation, so no disk I/O or allocation is introduced into a live audio callback.
     std::unordered_map<std::string, std::unique_ptr<SamplePlayer>> sampleCache;
+    struct DecodedAudio
+    {
+        juce::AudioBuffer<float> samples;
+        double sampleRate = 44100.0;
+    };
+    std::unordered_map<std::string, std::unique_ptr<DecodedAudio>> audioCache;
     const bool hasSolo = std::any_of(project.tracks.begin(), project.tracks.end(),
                                      [](const core::Track& t) { return t.solo && !t.muted; });
     for (const auto& track : project.tracks) {
-        if (track.muted || track.type == core::TrackType::Audio || track.type == core::TrackType::Bus ||
+        if (track.muted || track.type == core::TrackType::Bus ||
             (hasSolo && !track.solo))
             continue;
 
@@ -103,6 +116,68 @@ bool renderProject(const core::Project& project, double sampleRate,
         const float pan = juce::jlimit(-1.0f, 1.0f, track.pan);
         const float leftGain = gain * std::sqrt(0.5f * (1.0f - pan));
         const float rightGain = gain * std::sqrt(0.5f * (1.0f + pan));
+
+        if (track.type == core::TrackType::Audio) {
+            for (const auto& clip : track.clips) {
+                if (clip.sourceAssetId.empty())
+                    continue;
+                auto cached = audioCache.find(clip.sourceAssetId);
+                if (cached == audioCache.end()) {
+                    const auto* asset = findAsset(project, clip.sourceAssetId);
+                    if (asset == nullptr) {
+                        error = "Audio clip references an unknown project asset: " + clip.sourceAssetId;
+                        return false;
+                    }
+                    const auto file = assetDirectory.getChildFile(juce::String(asset->relativePath));
+                    auto decoded = std::make_unique<DecodedAudio>();
+                    AudioFileInfo info;
+                    if (!decodeAudioFile(file, decoded->samples, info, error)) {
+                        error = "Could not decode audio clip asset '" + asset->relativePath + "': " + error;
+                        return false;
+                    }
+                    decoded->sampleRate = info.sampleRate;
+                    cached = audioCache.emplace(clip.sourceAssetId, std::move(decoded)).first;
+                }
+                const auto& source = cached->second->samples;
+                const double sourceRate = cached->second->sampleRate;
+                if (source.getNumChannels() <= 0 || source.getNumSamples() <= 0 ||
+                    !std::isfinite(sourceRate) || sourceRate <= 0.0) {
+                    error = "Audio clip asset contains no usable audio samples.";
+                    return false;
+                }
+                const long double clipStartSeconds = (long double)clip.startTick * 60.0L /
+                    ((long double)project.ppq * (long double)project.tempoBpm);
+                const long double clipDurationSeconds = (long double)clip.lengthTicks * 60.0L /
+                    ((long double)project.ppq * (long double)project.tempoBpm);
+                const auto startFrame = static_cast<std::int64_t>(std::llround(clipStartSeconds * sampleRate));
+                const auto clipFrames = static_cast<std::int64_t>(std::ceil(clipDurationSeconds * sampleRate));
+                const auto availableFrames = static_cast<std::int64_t>(
+                    std::ceil((long double)source.getNumSamples() * sampleRate / sourceRate));
+                if (startFrame < 0 || startFrame >= destination.getNumSamples() || clipFrames <= 0)
+                    continue;
+                const auto framesToMix = static_cast<int>(std::min({
+                    clipFrames, availableFrames,
+                    static_cast<std::int64_t>(destination.getNumSamples()) - startFrame
+                }));
+                const int sourceChannels = source.getNumChannels();
+                for (int frame = 0; frame < framesToMix; ++frame) {
+                    const double sourcePosition = (double)frame * sourceRate / sampleRate;
+                    const int index0 = juce::jlimit(0, source.getNumSamples() - 1,
+                                                    static_cast<int>(sourcePosition));
+                    const int index1 = juce::jmin(index0 + 1, source.getNumSamples() - 1);
+                    const float fraction = static_cast<float>(sourcePosition - index0);
+                    const float left = source.getSample(0, index0) +
+                        (source.getSample(0, index1) - source.getSample(0, index0)) * fraction;
+                    const float right = sourceChannels > 1
+                        ? source.getSample(1, index0) +
+                          (source.getSample(1, index1) - source.getSample(1, index0)) * fraction
+                        : left;
+                    destination.addSample(0, static_cast<int>(startFrame) + frame, left * leftGain);
+                    destination.addSample(1, static_cast<int>(startFrame) + frame, right * rightGain);
+                }
+            }
+            continue;
+        }
 
         for (const auto& clip : track.clips) {
             SamplePlayer* clipSample = nullptr;
