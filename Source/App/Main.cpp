@@ -261,14 +261,17 @@ public:
         const float peakHoldDb = toMeterDb(masterPeakHold);
         const float leftPeakDb = toMeterDb(leftPeak);
         const float rightPeakDb = toMeterDb(rightPeak);
+        const float leftPeakHoldDb = toMeterDb(leftPeakHold);
+        const float rightPeakHoldDb = toMeterDb(rightPeakHold);
         const float leftRmsDb = toMeterDb(leftRms);
         const float rightRmsDb = toMeterDb(rightRms);
         const String meterReadout = "M PK " + String(peakDb, 1) + " HOLD " +
-            String(peakHoldDb, 1) + "  L PK " + String(leftPeakDb, 1) +
-            " R PK " + String(rightPeakDb, 1) + "  RMS " +
+            String(peakHoldDb, 1) + "  L PK/H " + String(leftPeakDb, 1) + "/" +
+            String(leftPeakHoldDb, 1) + " R PK/H " + String(rightPeakDb, 1) + "/" +
+            String(rightPeakHoldDb, 1) + "  RMS " +
             String(leftRmsDb, 1) + "/" + String(rightRmsDb, 1) + " dB";
-        g.setFont(FontOptions(7.5f, Font::bold));
-        g.drawText(meterReadout, (int)meterX - 360, 168, 355, 16, Justification::right);
+        g.setFont(FontOptions(7.0f, Font::bold));
+        g.drawText(meterReadout, (int)meterX - 430, 168, 425, 16, Justification::right);
         if (masterClipping) {
             g.setColour(Colour(0xffe05265));
             g.drawText("CLIP", (int)meterX + 128, 168, 48, 16, Justification::right);
