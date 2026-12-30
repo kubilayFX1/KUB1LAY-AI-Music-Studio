@@ -2,6 +2,7 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <atomic>
+#include <array>
 
 namespace kubilay::audio {
 
@@ -26,10 +27,22 @@ public:
     float getPeakLevel() const noexcept { return publishedPeak.load(std::memory_order_acquire); }
     float getRmsLevel() const noexcept { return publishedRms.load(std::memory_order_acquire); }
     float getPeakHoldLevel() const noexcept { return publishedPeakHold.load(std::memory_order_acquire); }
+    float getChannelPeakLevel(int channel) const noexcept
+    {
+        return channel >= 0 && channel < 2
+            ? publishedChannelPeak[(size_t)channel].load(std::memory_order_acquire) : 0.0f;
+    }
+    float getChannelPeakHoldLevel(int channel) const noexcept
+    {
+        return channel >= 0 && channel < 2
+            ? publishedChannelPeakHold[(size_t)channel].load(std::memory_order_acquire) : 0.0f;
+    }
     bool hasClipped() const noexcept { return publishedClipping.load(std::memory_order_acquire); }
     void resetPeakHoldAndClipping() noexcept
     {
         publishedPeakHold.store(0.0f, std::memory_order_release);
+        for (auto& level : publishedChannelPeakHold)
+            level.store(0.0f, std::memory_order_release);
         publishedClipping.store(false, std::memory_order_release);
     }
 
@@ -42,6 +55,8 @@ private:
     std::atomic<float> publishedPeak{0.0f};
     std::atomic<float> publishedRms{0.0f};
     std::atomic<float> publishedPeakHold{0.0f};
+    std::array<std::atomic<float>, 2> publishedChannelPeak{{0.0f, 0.0f}};
+    std::array<std::atomic<float>, 2> publishedChannelPeakHold{{0.0f, 0.0f}};
     std::atomic<bool> publishedClipping{false};
     bool playing = false; // Audio-thread owned.
     std::atomic<bool> restartRequested{false};

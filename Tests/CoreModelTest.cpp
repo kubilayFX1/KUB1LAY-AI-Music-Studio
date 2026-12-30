@@ -424,6 +424,9 @@ int main() {
     check(std::abs(playbackBuffer.getPeakLevel() - 0.4f) < 0.0001f &&
           playbackBuffer.getRmsLevel() > 0.0f && playbackBuffer.getRmsLevel() < 0.4f,
           "playback buffer publishes block peak and RMS levels");
+    check(std::abs(playbackBuffer.getChannelPeakLevel(0) - 0.4f) < 0.0001f &&
+          std::abs(playbackBuffer.getChannelPeakLevel(1) - 0.4f) < 0.0001f,
+          "stereo meter publishes independent left and right channel peaks");
     playbackBuffer.process(playbackOutput, 0, 4);
     check(std::abs(playbackOutput.getSample(0, 0) - 0.5f) < 0.0001f &&
           std::abs(playbackOutput.getSample(0, 1) - 0.6f) < 0.0001f &&
@@ -440,8 +443,10 @@ int main() {
     check(playbackOutput.getMagnitude(0, 0, 4) == 0.0f &&
           playbackOutput.getMagnitude(1, 0, 4) == 0.0f,
           "playback buffer stop command produces silence");
-    check(playbackBuffer.getPeakLevel() == 0.0f && playbackBuffer.getRmsLevel() == 0.0f,
-          "playback meter resets to silence after stop");
+    check(playbackBuffer.getPeakLevel() == 0.0f && playbackBuffer.getRmsLevel() == 0.0f &&
+          playbackBuffer.getChannelPeakLevel(0) == 0.0f &&
+          playbackBuffer.getChannelPeakLevel(1) == 0.0f,
+          "playback meter resets all channel peaks to silence after stop");
     check(std::abs(playbackBuffer.getPeakHoldLevel() - 0.4f) < 0.0001f,
           "peak hold retains the highest level from the current playback after stop");
     juce::AudioBuffer<float> monoPlaybackSource(1, 3);
@@ -471,13 +476,20 @@ int main() {
     check(clippingBuffer.hasClipped() &&
           std::abs(clippingBuffer.getPeakHoldLevel() - 1.2f) < 0.0001f,
           "master clipping latch and peak hold detect over-range samples");
+    check(std::abs(clippingBuffer.getChannelPeakLevel(0) - 1.2f) < 0.0001f &&
+          std::abs(clippingBuffer.getChannelPeakLevel(1) - 1.1f) < 0.0001f &&
+          std::abs(clippingBuffer.getChannelPeakHoldLevel(0) - 1.2f) < 0.0001f &&
+          std::abs(clippingBuffer.getChannelPeakHoldLevel(1) - 1.1f) < 0.0001f,
+          "stereo peak and peak-hold meters retain separate channel levels");
     clippingBuffer.stop();
     clippingBuffer.process(clippingOutput, 0, 2);
     check(clippingBuffer.hasClipped(),
           "master clipping warning remains latched after playback stops");
     clippingBuffer.resetPeakHoldAndClipping();
-    check(!clippingBuffer.hasClipped() && clippingBuffer.getPeakHoldLevel() == 0.0f,
-          "manual meter reset clears the clipping latch and peak hold");
+    check(!clippingBuffer.hasClipped() && clippingBuffer.getPeakHoldLevel() == 0.0f &&
+          clippingBuffer.getChannelPeakHoldLevel(0) == 0.0f &&
+          clippingBuffer.getChannelPeakHoldLevel(1) == 0.0f,
+          "manual meter reset clears master and per-channel peak holds");
     clippingBuffer.start();
     clippingBuffer.process(clippingOutput, 0, 2);
     check(clippingBuffer.hasClipped() && clippingBuffer.getPeakHoldLevel() >= 1.1f,

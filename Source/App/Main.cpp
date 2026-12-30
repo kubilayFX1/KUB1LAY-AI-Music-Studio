@@ -224,9 +224,14 @@ public:
         const float masterRms = playbackBuffer.getRmsLevel();
         const float masterPeakHold = playbackBuffer.getPeakHoldLevel();
         const bool masterClipping = playbackBuffer.hasClipped();
+        const float leftPeak = playbackBuffer.getChannelPeakLevel(0);
+        const float rightPeak = playbackBuffer.getChannelPeakLevel(1);
+        const float leftPeakHold = playbackBuffer.getChannelPeakHoldLevel(0);
+        const float rightPeakHold = playbackBuffer.getChannelPeakHoldLevel(1);
         const float meterWidth = 180.0f;
         const float meterX = (float)getWidth() - 218.0f;
-        const float meterY = 174.0f;
+        const float leftMeterY = 173.0f;
+        const float rightMeterY = 182.0f;
         g.setColour(Colour(0xffaab0ca));
         g.setFont(FontOptions(9.0f, Font::bold));
         const float peakDb = masterPeak > 0.000001f ? Decibels::gainToDecibels(masterPeak) : -120.0f;
@@ -239,17 +244,26 @@ public:
             g.setColour(Colour(0xffe05265));
             g.drawText("CLIP", (int)meterX + 128, 168, 48, 16, Justification::right);
         }
-        g.setColour(Colour(0xff252b40));
-        g.fillRoundedRectangle(meterX, meterY, meterWidth, 8.0f, 3.0f);
-        const float meterFill = jlimit(0.0f, 1.0f, masterPeak);
-        g.setColour(masterPeak >= 1.0f ? Colour(0xffe05265) : Colour(0xff55c99a));
-        if (meterFill > 0.0f)
-            g.fillRoundedRectangle(meterX, meterY, meterWidth * meterFill, 8.0f, 3.0f);
-        if (masterPeakHold > 0.0f) {
-            const float holdX = meterX + meterWidth * jlimit(0.0f, 1.0f, masterPeakHold);
-            g.setColour(Colour(0xfff2efff));
-            g.drawLine(holdX, meterY - 2.0f, holdX, meterY + 10.0f, 2.0f);
-        }
+        const auto drawChannelMeter = [&g, meterX, meterWidth](const char* label, float y,
+                                                              float peak, float peakHold)
+        {
+            g.setColour(Colour(0xffaab0ca));
+            g.setFont(FontOptions(8.0f, Font::bold));
+            g.drawText(label, (int)meterX - 14, (int)y - 2, 10, 10, Justification::centredLeft);
+            g.setColour(Colour(0xff252b40));
+            g.fillRoundedRectangle(meterX, y, meterWidth, 6.0f, 2.0f);
+            const float fill = jlimit(0.0f, 1.0f, peak);
+            g.setColour(peak >= 1.0f ? Colour(0xffe05265) : Colour(0xff55c99a));
+            if (fill > 0.0f)
+                g.fillRoundedRectangle(meterX, y, meterWidth * fill, 6.0f, 2.0f);
+            if (peakHold > 0.0f) {
+                const float holdX = meterX + meterWidth * jlimit(0.0f, 1.0f, peakHold);
+                g.setColour(Colour(0xfff2efff));
+                g.drawLine(holdX, y - 1.0f, holdX, y + 7.0f, 1.5f);
+            }
+        };
+        drawChannelMeter("L", leftMeterY, leftPeak, leftPeakHold);
+        drawChannelMeter("R", rightMeterY, rightPeak, rightPeakHold);
 
         g.setColour(Colour(0xffaab0ca));
         g.setFont(FontOptions(12.0f, Font::bold));
