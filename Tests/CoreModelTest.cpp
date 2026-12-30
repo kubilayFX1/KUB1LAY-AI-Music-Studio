@@ -230,6 +230,45 @@ int main() {
     }
     check(soloMatches, "solo excludes every non-solo track from the rendered mix");
 
+    auto rightProject = project;
+    rightProject.tracks[0].pan = 1.0f;
+    juce::AudioBuffer<float> rightRender;
+    check(kubilay::audio::renderProject(rightProject, 8000.0, rightRender, audioError),
+          "hard-right project renders");
+    float leftPeak = 0.0f;
+    for (int i = 0; i < rightRender.getNumSamples(); ++i)
+        leftPeak = std::max(leftPeak, std::abs(rightRender.getSample(0, i)));
+    check(leftPeak < 0.000001f, "hard-right pan removes signal from left channel");
+
+    auto mutedSoloProject = project;
+    mutedSoloProject.tracks[0].muted = true;
+    mutedSoloProject.tracks[0].solo = true;
+    Track audibleTrack = melody;
+    audibleTrack.id = "track-audible";
+    audibleTrack.name = "AUDIBLE";
+    audibleTrack.clips[0].id = "clip-audible";
+    audibleTrack.clips[0].notes[0].noteNumber = 48;
+    mutedSoloProject.tracks.push_back(audibleTrack);
+    juce::AudioBuffer<float> mutedSoloRender;
+    check(kubilay::audio::renderProject(mutedSoloProject, 8000.0, mutedSoloRender, audioError),
+          "muted-solo combination renders");
+    auto audibleReferenceProject = project;
+    audibleReferenceProject.tracks[0].clips[0].notes[0].noteNumber = 48;
+    juce::AudioBuffer<float> audibleReferenceRender;
+    check(kubilay::audio::renderProject(audibleReferenceProject, 8000.0, audibleReferenceRender, audioError),
+          "audible reference track renders");
+    bool mutedSoloMatches = mutedSoloRender.getNumSamples() == audibleReferenceRender.getNumSamples();
+    if (mutedSoloMatches) {
+        for (int ch = 0; ch < 2 && mutedSoloMatches; ++ch)
+            for (int i = 0; i < mutedSoloRender.getNumSamples(); ++i)
+                if (std::abs(mutedSoloRender.getSample(ch, i) -
+                             audibleReferenceRender.getSample(ch, i)) > 0.00001f) {
+                    mutedSoloMatches = false;
+                    break;
+                }
+    }
+    check(mutedSoloMatches, "a muted solo track does not silence other audible tracks");
+
     // Real-time playback buffer: preparation copies samples off the callback,
     // while processing copies prepared data without decoding or allocating.
     juce::AudioBuffer<float> playbackSource(2, 6);
