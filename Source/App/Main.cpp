@@ -1,5 +1,6 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 #include <juce_audio_utils/juce_audio_utils.h>
+#include <limits>
 #include "../Core/ProjectModel.h"
 #include "../Core/ProjectJson.h"
 #include "../IO/MidiFileIO.h"
@@ -14,7 +15,7 @@ namespace core = kubilay::core;
 
 namespace
 {
-class StudioWorkspace final : public AudioAppComponent
+class StudioWorkspace final : public AudioAppComponent, private Timer
 {
 public:
     StudioWorkspace()
@@ -78,7 +79,7 @@ public:
         exportWavButton.onClick = [this] { chooseExportWav(); };
         importReferenceButton.onClick = [this] { chooseImportReference(); };
         playButton.onClick = [this] { playReferenceAudio(); };
-        stopButton.onClick = [this] { playbackBuffer.stop(); showStatus("Playback stopped."); };
+        stopButton.onClick = [this] { playbackBuffer.stop(); showStatus("Playback stopped."); repaint(); };
         scanSamplesButton.onClick = [this] { chooseSampleFolder(); };
 
         tempoSlider.setRange(50.0, 200.0, 1.0);
@@ -97,6 +98,7 @@ public:
         updateButtons();
         setSize(1180, 720);
         setAudioChannels(0, 2);
+        startTimerHz(30);
     }
 
     ~StudioWorkspace() override
@@ -121,6 +123,8 @@ public:
     }
 
     void releaseResources() override {}
+
+    void timerCallback() override { repaint(); }
 
     void paint(Graphics& g) override
     {
@@ -207,6 +211,16 @@ public:
                     g.drawText(clip.name, (int)x + 8, y + 8, jmax(10, (int)w - 12), 16, Justification::centredLeft);
                 }
             }
+        }
+
+        if (!pianoMode && playbackBuffer.getPositionInSamples() > 0) {
+            const double seconds = (double)playbackBuffer.getPositionInSamples() /
+                                   jmax(1.0, deviceSampleRate.load(std::memory_order_acquire));
+            const double ticks = seconds * project.tempoBpm / 60.0 * (double)project.ppq;
+            const float playheadX = (float)left + (float)(ticks / (double)project.ppq) * cellWidth;
+            g.setColour(Colour(0xffffc66d));
+            g.drawLine(playheadX, (float)top, playheadX,
+                       (float)(top + (int)project.tracks.size() * rowHeight - 8), 2.0f);
         }
 
         if (pianoMode && selectedTrackIndex >= 0 && selectedTrackIndex < (int)project.tracks.size())
@@ -553,9 +567,21 @@ private:
             reportError("The audio device has not reported a valid sample rate.");
             return;
         }
+        std::int64_t clipStartTick = 0;
+        for (const auto& track : project.tracks) {
+            if (track.type != core::TrackType::Audio || track.muted) continue;
+            const auto clip = std::find_if(track.clips.begin(), track.clips.end(),
+                [](const core::Clip& item) { return !item.sourceAssetId.empty(); });
+            if (clip != track.clips.end()) { clipStartTick = jmax((std::int64_t)0, clip->startTick); break; }
+        }
+        const double startSeconds = (double)clipStartTick / (double)jmax(1u, project.ppq) *
+                                    60.0 / jmax(1.0, project.tempoBpm);
+        const int leadingSilenceSamples = (int)jlimit(0.0, (double)std::numeric_limits<int>::max(),
+                                                       std::round(startSeconds * outputRate));
         // Stop the callback before replacing its prepared playback memory.
         shutdownAudio();
-        if (!playbackBuffer.prepareResampled(referenceAudio, referenceInfo.sampleRate, outputRate)) {
+        if (!playbackBuffer.prepareResampled(referenceAudio, referenceInfo.sampleRate, outputRate,
+                                             leadingSilenceSamples)) {
             setAudioChannels(0, 2);
             reportError("Could not prepare reference audio for the current device sample rate.");
             return;

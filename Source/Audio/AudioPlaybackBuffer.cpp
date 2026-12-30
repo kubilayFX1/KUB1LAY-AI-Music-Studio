@@ -12,6 +12,9 @@ bool AudioPlaybackBuffer::prepare(const juce::AudioBuffer<float>& source) noexce
     restartRequested.store(false, std::memory_order_release);
     playing = false;
     position = 0;
+    leadingSilenceSamples = 0;
+    publishedPosition.store(0, std::memory_order_release);
+    publishedPlaying.store(false, std::memory_order_release);
 
     if (source.getNumChannels() <= 0 || source.getNumSamples() <= 0) {
         buffer.setSize(0, 0);
@@ -24,9 +27,10 @@ bool AudioPlaybackBuffer::prepare(const juce::AudioBuffer<float>& source) noexce
 
 bool AudioPlaybackBuffer::prepareResampled(const juce::AudioBuffer<float>& source,
                                            double sourceSampleRate,
-                                           double targetSampleRate) noexcept
+                                           double targetSampleRate,
+                                           int leadingSilenceSamples) noexcept
 {
-    if (source.getNumChannels() <= 0 || source.getNumSamples() <= 0 ||
+    if (leadingSilenceSamples < 0 || source.getNumChannels() <= 0 || source.getNumSamples() <= 0 ||
         !std::isfinite(sourceSampleRate) || !std::isfinite(targetSampleRate) ||
         sourceSampleRate <= 0.0 || targetSampleRate <= 0.0)
         return false;
@@ -49,7 +53,10 @@ bool AudioPlaybackBuffer::prepareResampled(const juce::AudioBuffer<float>& sourc
             output[i] = input[index] + (input[nextIndex] - input[index]) * fraction;
         }
     }
-    return prepare(converted);
+    if (!prepare(converted))
+        return false;
+    this->leadingSilenceSamples = leadingSilenceSamples;
+    return true;
 }
 
 void AudioPlaybackBuffer::start() noexcept
@@ -82,22 +89,38 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
         position = 0;
         playing = true;
     }
-    if (!playing || position >= buffer.getNumSamples())
+    if (!playing) {
+        publishedPosition.store(position, std::memory_order_release);
+        publishedPlaying.store(false, std::memory_order_release);
         return;
-
-    const int frames = juce::jmin(count, buffer.getNumSamples() - position);
-    const int sourceChannels = buffer.getNumChannels();
-    const int outputChannels = output.getNumChannels();
-    for (int channel = 0; channel < outputChannels; ++channel) {
-        if (channel < 2) {
-            const int sourceChannel = sourceChannels == 1 ? 0 : juce::jmin(channel, sourceChannels - 1);
-            output.copyFrom(channel, startSample, buffer, sourceChannel, position, frames);
-        }
     }
 
-    position += frames;
-    if (position >= buffer.getNumSamples())
+    int outputOffset = 0;
+    if (position < leadingSilenceSamples) {
+        const int silentFrames = juce::jmin(count, leadingSilenceSamples - position);
+        position += silentFrames;
+        outputOffset += silentFrames;
+    }
+    if (outputOffset < count && position >= leadingSilenceSamples) {
+        const int sourcePosition = position - leadingSilenceSamples;
+        const int frames = juce::jmin(count - outputOffset, buffer.getNumSamples() - sourcePosition);
+        const int sourceChannels = buffer.getNumChannels();
+        const int outputChannels = output.getNumChannels();
+        for (int channel = 0; channel < outputChannels; ++channel) {
+            if (channel < 2) {
+                const int sourceChannel = sourceChannels == 1 ? 0 : juce::jmin(channel, sourceChannels - 1);
+                output.copyFrom(channel, startSample + outputOffset, buffer, sourceChannel, sourcePosition, frames);
+            }
+        }
+        position += frames;
+    }
+    if (position >= leadingSilenceSamples + buffer.getNumSamples())
         playing = false;
+    publishedPosition.store(position, std::memory_order_release);
+    publishedPlaying.store(playing, std::memory_order_release);
+    return;
+
+
 }
 
 } // namespace kubilay::audio

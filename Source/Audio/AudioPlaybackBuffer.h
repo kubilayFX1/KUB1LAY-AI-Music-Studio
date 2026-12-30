@@ -13,17 +13,23 @@ class AudioPlaybackBuffer
 public:
     bool prepare(const juce::AudioBuffer<float>& source) noexcept;
     bool prepareResampled(const juce::AudioBuffer<float>& source,
-                          double sourceSampleRate, double targetSampleRate) noexcept;
+                          double sourceSampleRate, double targetSampleRate,
+                          int leadingSilenceSamples = 0) noexcept;
     void start() noexcept;
     void stop() noexcept;
     void process(juce::AudioBuffer<float>& output, int startSample, int numSamples) noexcept;
 
     bool isPrepared() const noexcept { return buffer.getNumSamples() > 0; }
-    int getLengthInSamples() const noexcept { return buffer.getNumSamples(); }
+    int getLengthInSamples() const noexcept { return leadingSilenceSamples + buffer.getNumSamples(); }
+    int getPositionInSamples() const noexcept { return publishedPosition.load(std::memory_order_acquire); }
+    bool isPlaying() const noexcept { return publishedPlaying.load(std::memory_order_acquire); }
 
 private:
     juce::AudioBuffer<float> buffer;
-    int position = 0; // Audio-thread owned.
+    int position = 0; // Audio-thread owned, including the leading timeline silence.
+    int leadingSilenceSamples = 0;
+    std::atomic<int> publishedPosition{0};
+    std::atomic<bool> publishedPlaying{false};
     bool playing = false; // Audio-thread owned.
     std::atomic<bool> restartRequested{false};
     std::atomic<bool> stopRequested{false};

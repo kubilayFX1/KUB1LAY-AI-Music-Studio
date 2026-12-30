@@ -237,6 +237,20 @@ int main() {
           "linear resampling preserves expected sample positions and pitch timing");
     check(!playbackBuffer.prepareResampled(resampleSource, 0.0, 48000.0),
           "playback resampling rejects an invalid source sample rate");
+    check(playbackBuffer.prepareResampled(resampleSource, 24000.0, 48000.0, 3),
+          "Arrangement playback prepares a clip with a timeline start offset");
+    playbackBuffer.start();
+    juce::AudioBuffer<float> offsetOutput(2, 10);
+    playbackBuffer.process(offsetOutput, 0, 2);
+    check(offsetOutput.getMagnitude(0, 0, 2) == 0.0f &&
+          playbackBuffer.getPositionInSamples() == 2,
+          "timeline playback outputs silence before the clip start");
+    playbackBuffer.process(offsetOutput, 0, 10);
+    check(std::abs(offsetOutput.getSample(0, 0)) < 0.0001f &&
+          std::abs(offsetOutput.getSample(0, 1) - 0.0f) < 0.0001f &&
+          std::abs(offsetOutput.getSample(0, 2) - 0.0f) < 0.0001f &&
+          std::abs(offsetOutput.getSample(0, 3) - 1.0f) < 0.0001f,
+          "timeline playback begins the clip exactly after its scheduled silence");
 
     auto invalidAudioProject = project;
     invalidAudioProject.tempoBpm = 0.0;
