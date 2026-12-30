@@ -269,8 +269,8 @@ public:
         importReferenceButton.setBounds(510, 116, 112, 28);
         playButton.setBounds(628, 116, 62, 28);
         stopButton.setBounds(696, 116, 62, 28);
-        trackSelector.setBounds(630, 116, 150, 28);
-        statusLabel.setBounds(790, 116, getWidth() - 820, 28);
+        trackSelector.setBounds(770, 116, 150, 28);
+        statusLabel.setBounds(930, 116, getWidth() - 960, 28);
         trackSelector.setVisible(pianoMode);
         tempoLabel.setBounds(getWidth() - 430, 29, 42, 24);
         tempoSlider.setBounds(getWidth() - 390, 24, 190, 30);
