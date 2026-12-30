@@ -42,6 +42,10 @@ public:
         addAndMakeVisible(trackSelector);
         addAndMakeVisible(tempoSlider);
         addAndMakeVisible(tempoLabel);
+        addAndMakeVisible(muteTrackButton);
+        addAndMakeVisible(soloTrackButton);
+        addAndMakeVisible(gainSlider);
+        addAndMakeVisible(panSlider);
 
         arrangementButton.setButtonText("ARRANGEMENT");
         pianoRollButton.setButtonText("PIANO ROLL");
@@ -56,6 +60,33 @@ public:
         playButton.setButtonText("PLAY");
         stopButton.setButtonText("STOP");
         scanSamplesButton.setButtonText("SCAN SAMPLES");
+        muteTrackButton.setButtonText("MUTE");
+        soloTrackButton.setButtonText("SOLO");
+        muteTrackButton.setClickingTogglesState(true);
+        soloTrackButton.setClickingTogglesState(true);
+        gainSlider.setRange(-60.0, 12.0, 0.1);
+        gainSlider.setTextBoxStyle(Slider::TextBoxLeft, false, 54, 22);
+        gainSlider.setNumDecimalPlacesToDisplay(1);
+        gainSlider.setTextValueSuffix(" dB");
+        panSlider.setRange(-1.0, 1.0, 0.01);
+        panSlider.setTextBoxStyle(Slider::TextBoxLeft, false, 42, 22);
+        panSlider.setNumDecimalPlacesToDisplay(2);
+        muteTrackButton.onClick = [this] {
+            if (!hasSelectedTrack()) return;
+            project.tracks[(size_t)selectedTrackIndex].muted = muteTrackButton.getToggleState();
+            showStatus(muteTrackButton.getToggleState() ? "Selected track muted." : "Selected track unmuted.");
+        };
+        soloTrackButton.onClick = [this] {
+            if (!hasSelectedTrack()) return;
+            project.tracks[(size_t)selectedTrackIndex].solo = soloTrackButton.getToggleState();
+            showStatus(soloTrackButton.getToggleState() ? "Selected track soloed." : "Selected track solo disabled.");
+        };
+        gainSlider.onValueChange = [this] {
+            if (hasSelectedTrack()) project.tracks[(size_t)selectedTrackIndex].gainDb = (float)gainSlider.getValue();
+        };
+        panSlider.onValueChange = [this] {
+            if (hasSelectedTrack()) project.tracks[(size_t)selectedTrackIndex].pan = (float)panSlider.getValue();
+        };
         statusLabel.setText("Ready", dontSendNotification);
         statusLabel.setColour(Label::textColourId, Colour(0xff858ba8));
         statusLabel.setFont(FontOptions(11.0f));
@@ -65,6 +96,7 @@ public:
             selectedTrackIndex = jlimit(0, jmax(0, (int)project.tracks.size() - 1),
                                          trackSelector.getSelectedId() - 1);
             selectedNoteIndex = -1;
+            refreshMixerControls();
             repaint();
         };
         refreshTrackSelector();
@@ -148,7 +180,7 @@ public:
         g.drawText(pianoMode ? "PIANO ROLL" : "ARRANGEMENT", 30, 126, 250, 22, Justification::left);
 
         const int left = 190;
-        const int top = 170;
+        const int top = 190;
         const int rowHeight = pianoMode ? 28 : 76;
         const int gridWidth = getWidth() - left - 34;
         const int columns = pianoMode ? 32 : 16;
@@ -287,6 +319,10 @@ public:
         trackSelector.setBounds(770, 116, 150, 28);
         statusLabel.setBounds(930, 116, getWidth() - 960, 28);
         trackSelector.setVisible(pianoMode);
+        muteTrackButton.setBounds(190, 142, 62, 24);
+        soloTrackButton.setBounds(258, 142, 62, 24);
+        gainSlider.setBounds(330, 142, 190, 24);
+        panSlider.setBounds(530, 142, 150, 24);
         tempoLabel.setBounds(getWidth() - 430, 29, 42, 24);
         tempoSlider.setBounds(getWidth() - 390, 24, 190, 30);
     }
@@ -764,6 +800,26 @@ private:
             });
     }
 
+    bool hasSelectedTrack() const
+    {
+        return selectedTrackIndex >= 0 && selectedTrackIndex < (int)project.tracks.size();
+    }
+
+    void refreshMixerControls()
+    {
+        const bool available = hasSelectedTrack();
+        muteTrackButton.setEnabled(available);
+        soloTrackButton.setEnabled(available);
+        gainSlider.setEnabled(available);
+        panSlider.setEnabled(available);
+        if (!available) return;
+        const auto& track = project.tracks[(size_t)selectedTrackIndex];
+        muteTrackButton.setToggleState(track.muted, dontSendNotification);
+        soloTrackButton.setToggleState(track.solo, dontSendNotification);
+        gainSlider.setValue(track.gainDb, dontSendNotification);
+        panSlider.setValue(track.pan, dontSendNotification);
+    }
+
     void refreshTrackSelector()
     {
         const int previous = selectedTrackIndex;
@@ -773,6 +829,7 @@ private:
         selectedTrackIndex = jlimit(0, jmax(0, (int)project.tracks.size() - 1), previous);
         if (!project.tracks.empty())
             trackSelector.setSelectedId(selectedTrackIndex + 1, dontSendNotification);
+        refreshMixerControls();
     }
 
     void updateVelocityFromY(core::Note& note, int y, int velocityTop)
@@ -842,7 +899,8 @@ private:
     ComboBox trackSelector;
     TextButton arrangementButton, pianoRollButton, addTrackButton, addNoteButton;
     TextButton saveButton, openButton, importMidiButton, exportMidiButton, exportWavButton, importReferenceButton, scanSamplesButton;
-    TextButton playButton, stopButton;
+    TextButton playButton, stopButton, muteTrackButton, soloTrackButton;
+    Slider gainSlider, panSlider;
     ThreadPool importJobs{1};
     AudioBuffer<float> referenceAudio;
     kubilay::audio::AudioPlaybackBuffer playbackBuffer;
