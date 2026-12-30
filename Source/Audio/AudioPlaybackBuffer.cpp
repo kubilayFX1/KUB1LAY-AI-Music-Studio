@@ -20,6 +20,7 @@ bool AudioPlaybackBuffer::prepare(const juce::AudioBuffer<float>& source) noexce
     publishedRms.store(0.0f, std::memory_order_release);
     publishedRmsHold.store(0.0f, std::memory_order_release);
     publishedStereoCorrelation.store(0.0f, std::memory_order_release);
+    publishedMonoCompatibilityRms.store(0.0f, std::memory_order_release);
     publishedPeakHold.store(0.0f, std::memory_order_release);
     for (auto& level : publishedChannelPeak)
         level.store(0.0f, std::memory_order_release);
@@ -132,6 +133,7 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
         publishedPeak.store(0.0f, std::memory_order_release);
         publishedRms.store(0.0f, std::memory_order_release);
         publishedStereoCorrelation.store(0.0f, std::memory_order_release);
+        publishedMonoCompatibilityRms.store(0.0f, std::memory_order_release);
         for (auto& level : publishedChannelPeak)
             level.store(0.0f, std::memory_order_release);
         for (auto& level : publishedChannelRms)
@@ -183,6 +185,33 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
             ++sampleCount;
         }
     }
+    double monoSumSquares = 0.0;
+    std::uint64_t monoSampleCount = 0;
+    if (output.getNumChannels() >= 2) {
+        const auto* leftSamples = output.getReadPointer(0, startSample);
+        const auto* rightSamples = output.getReadPointer(1, startSample);
+        for (int i = 0; i < count; ++i) {
+            const float left = leftSamples[i];
+            const float right = rightSamples[i];
+            if (!std::isfinite(left) || !std::isfinite(right))
+                continue;
+            const double monoSample = (static_cast<double>(left) + right) * 0.5;
+            monoSumSquares += monoSample * monoSample;
+            ++monoSampleCount;
+        }
+    } else if (output.getNumChannels() == 1) {
+        const auto* monoSamples = output.getReadPointer(0, startSample);
+        for (int i = 0; i < count; ++i) {
+            if (!std::isfinite(monoSamples[i]))
+                continue;
+            monoSumSquares += static_cast<double>(monoSamples[i]) * monoSamples[i];
+            ++monoSampleCount;
+        }
+    }
+    const float monoCompatibilityRms = monoSampleCount > 0
+        ? static_cast<float>(std::sqrt(monoSumSquares / monoSampleCount)) : 0.0f;
+    publishedMonoCompatibilityRms.store(monoCompatibilityRms, std::memory_order_release);
+
     float stereoCorrelation = 0.0f;
     if (output.getNumChannels() >= 2) {
         double crossSum = 0.0;

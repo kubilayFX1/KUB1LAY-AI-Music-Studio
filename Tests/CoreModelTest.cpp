@@ -486,6 +486,8 @@ int main() {
           "left and right RMS readings remain independent for asymmetric stereo audio");
     check(std::abs(stereoRmsBuffer.getStereoCorrelation() - 1.0f) < 0.0001f,
           "stereo correlation reports +1 for in-phase channels");
+    check(std::abs(stereoRmsBuffer.getMonoCompatibilityRms() - 0.375f) < 0.0001f,
+          "mono compatibility RMS preserves the averaged in-phase stereo level");
     check(std::abs(stereoRmsBuffer.getStereoBalance() + (1.0f / 3.0f)) < 0.0001f,
           "stereo balance reports a leftward offset from asymmetric channel RMS levels");
     check(std::abs(playbackBuffer.getStereoBalance()) < 0.0001f,
@@ -519,6 +521,8 @@ int main() {
     antiPhaseBuffer.process(stereoRmsOutput, 0, 4);
     check(std::abs(antiPhaseBuffer.getStereoCorrelation() + 1.0f) < 0.0001f,
           "stereo correlation reports -1 for fully out-of-phase channels");
+    check(antiPhaseBuffer.getMonoCompatibilityRms() < 0.0001f,
+          "mono compatibility RMS detects complete cancellation for anti-phase audio");
     const float expectedMasterRms = std::sqrt((0.5f * 0.5f + 0.25f * 0.25f) / 2.0f);
     check(std::abs(stereoRmsBuffer.getRmsLevel() - expectedMasterRms) < 0.0001f &&
           std::abs(stereoRmsBuffer.getRmsHoldLevel() - expectedMasterRms) < 0.0001f,
