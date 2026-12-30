@@ -206,8 +206,8 @@ int main() {
           "playback buffer restarts from the beginning");
     playbackBuffer.stop();
     playbackBuffer.process(playbackOutput, 0, 4);
-    check(playbackOutput.getMagnitude(0, 4) == 0.0f &&
-          playbackOutput.getMagnitude(1, 4) == 0.0f,
+    check(playbackOutput.getMagnitude(0, 0, 4) == 0.0f &&
+          playbackOutput.getMagnitude(1, 0, 4) == 0.0f,
           "playback buffer stop command produces silence");
     juce::AudioBuffer<float> monoPlaybackSource(1, 3);
     monoPlaybackSource.setSample(0, 0, 0.25f);
