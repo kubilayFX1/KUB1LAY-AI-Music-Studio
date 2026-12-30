@@ -26,6 +26,7 @@ public:
     bool isPlaying() const noexcept { return publishedPlaying.load(std::memory_order_acquire); }
     float getPeakLevel() const noexcept { return publishedPeak.load(std::memory_order_acquire); }
     float getRmsLevel() const noexcept { return publishedRms.load(std::memory_order_acquire); }
+    float getRmsHoldLevel() const noexcept { return publishedRmsHold.load(std::memory_order_acquire); }
     float getPeakHoldLevel() const noexcept { return publishedPeakHold.load(std::memory_order_acquire); }
     float getChannelPeakLevel(int channel) const noexcept
     {
@@ -67,6 +68,7 @@ private:
     std::atomic<bool> publishedPlaying{false};
     std::atomic<float> publishedPeak{0.0f};
     std::atomic<float> publishedRms{0.0f};
+    std::atomic<float> publishedRmsHold{0.0f};
     std::atomic<float> publishedPeakHold{0.0f};
     std::array<std::atomic<float>, 2> publishedChannelPeak{{0.0f, 0.0f}};
     std::array<std::atomic<float>, 2> publishedChannelPeakHold{{0.0f, 0.0f}};

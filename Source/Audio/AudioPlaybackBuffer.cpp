@@ -18,6 +18,7 @@ bool AudioPlaybackBuffer::prepare(const juce::AudioBuffer<float>& source) noexce
     publishedPlaying.store(false, std::memory_order_release);
     publishedPeak.store(0.0f, std::memory_order_release);
     publishedRms.store(0.0f, std::memory_order_release);
+    publishedRmsHold.store(0.0f, std::memory_order_release);
     publishedPeakHold.store(0.0f, std::memory_order_release);
     for (auto& level : publishedChannelPeak)
         level.store(0.0f, std::memory_order_release);
@@ -104,6 +105,7 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
         position = 0;
         playing = true;
         publishedPeakHold.store(0.0f, std::memory_order_release);
+        publishedRmsHold.store(0.0f, std::memory_order_release);
         for (auto& level : publishedChannelPeakHold)
             level.store(0.0f, std::memory_order_release);
         for (auto& level : publishedChannelRmsHold)
@@ -114,6 +116,7 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
     }
     if (meterResetRequested.exchange(false, std::memory_order_acq_rel)) {
         publishedPeakHold.store(0.0f, std::memory_order_release);
+        publishedRmsHold.store(0.0f, std::memory_order_release);
         for (auto& level : publishedChannelPeakHold)
             level.store(0.0f, std::memory_order_release);
         for (auto& level : publishedChannelRmsHold)
@@ -200,8 +203,12 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
     }
     if (peak >= 1.0f)
         publishedClipping.store(true, std::memory_order_release);
-    publishedRms.store(sampleCount > 0 ? static_cast<float>(std::sqrt(sumSquares / sampleCount)) : 0.0f,
-                        std::memory_order_release);
+    const float rms = sampleCount > 0
+        ? static_cast<float>(std::sqrt(sumSquares / sampleCount)) : 0.0f;
+    publishedRms.store(rms, std::memory_order_release);
+    const float previousRmsHold = publishedRmsHold.load(std::memory_order_relaxed);
+    if (rms > previousRmsHold)
+        publishedRmsHold.store(rms, std::memory_order_release);
     publishedPosition.store(position, std::memory_order_release);
     publishedPlaying.store(playing, std::memory_order_release);
     return;

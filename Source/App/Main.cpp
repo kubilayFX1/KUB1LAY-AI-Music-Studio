@@ -222,6 +222,7 @@ public:
 
         const float masterPeak = playbackBuffer.getPeakLevel();
         const float masterRms = playbackBuffer.getRmsLevel();
+        const float masterRmsHold = playbackBuffer.getRmsHoldLevel();
         const float masterPeakHold = playbackBuffer.getPeakHoldLevel();
         const bool masterClipping = playbackBuffer.hasClipped();
         const float leftPeak = playbackBuffer.getChannelPeakLevel(0);
@@ -261,6 +262,8 @@ public:
         };
         const float peakDb = toMeterDb(masterPeak);
         const float peakHoldDb = toMeterDb(masterPeakHold);
+        const float masterRmsDb = toMeterDb(masterRms);
+        const float masterRmsHoldDb = toMeterDb(masterRmsHold);
         const float leftPeakDb = toMeterDb(leftPeak);
         const float rightPeakDb = toMeterDb(rightPeak);
         const float leftPeakHoldDb = toMeterDb(leftPeakHold);
@@ -269,14 +272,15 @@ public:
         const float rightRmsDb = toMeterDb(rightRms);
         const float leftRmsHoldDb = toMeterDb(leftRmsHold);
         const float rightRmsHoldDb = toMeterDb(rightRmsHold);
-        const String meterReadout = "M PK " + String(peakDb, 1) + " HOLD " +
-            String(peakHoldDb, 1) + "  L PK/H " + String(leftPeakDb, 1) + "/" +
+        const String meterReadout = "M PK/H " + String(peakDb, 1) + "/" +
+            String(peakHoldDb, 1) + " RMS/H " + String(masterRmsDb, 1) + "/" +
+            String(masterRmsHoldDb, 1) + "  L PK/H " + String(leftPeakDb, 1) + "/" +
             String(leftPeakHoldDb, 1) + " R PK/H " + String(rightPeakDb, 1) + "/" +
             String(rightPeakHoldDb, 1) + "  RMS/H " +
             String(leftRmsDb, 1) + "/" + String(leftRmsHoldDb, 1) + "  " +
             String(rightRmsDb, 1) + "/" + String(rightRmsHoldDb, 1) + " dB";
         g.setFont(FontOptions(6.5f, Font::bold));
-        g.drawText(meterReadout, (int)meterX - 565, 168, 560, 16, Justification::right);
+        g.drawText(meterReadout, (int)meterX - 635, 168, 630, 16, Justification::right);
         if (masterClipping) {
             g.setColour(Colour(0xffe05265));
             g.drawText("CLIP", (int)meterX + 128, 168, 48, 16, Justification::right);

@@ -487,17 +487,25 @@ int main() {
     check(std::abs(stereoRmsBuffer.getChannelRmsHoldLevel(0) - 0.5f) < 0.0001f &&
           std::abs(stereoRmsBuffer.getChannelRmsHoldLevel(1) - 0.25f) < 0.0001f,
           "left and right RMS hold meters retain independent maximum block levels");
+    const float expectedMasterRms = std::sqrt((0.5f * 0.5f + 0.25f * 0.25f) / 2.0f);
+    check(std::abs(stereoRmsBuffer.getRmsLevel() - expectedMasterRms) < 0.0001f &&
+          std::abs(stereoRmsBuffer.getRmsHoldLevel() - expectedMasterRms) < 0.0001f,
+          "master RMS and RMS hold combine stereo channels using the same sample weighting");
     stereoRmsBuffer.process(stereoRmsOutput, 0, 4);
     check(stereoRmsBuffer.getChannelRmsLevel(0) == 0.0f &&
           std::abs(stereoRmsBuffer.getChannelRmsHoldLevel(0) - 0.5f) < 0.0001f,
           "RMS hold remains visible after the live RMS level returns to silence");
+    check(stereoRmsBuffer.getRmsLevel() == 0.0f &&
+          std::abs(stereoRmsBuffer.getRmsHoldLevel() - expectedMasterRms) < 0.0001f,
+          "master RMS hold remains visible after the live master RMS returns to silence");
     stereoRmsBuffer.resetPeakHoldAndClipping();
     check(std::abs(stereoRmsBuffer.getChannelRmsHoldLevel(0) - 0.5f) < 0.0001f,
           "RMS hold reset is deferred until the audio callback");
     stereoRmsBuffer.process(stereoRmsOutput, 0, 4);
     check(stereoRmsBuffer.getChannelRmsHoldLevel(0) == 0.0f &&
-          stereoRmsBuffer.getChannelRmsHoldLevel(1) == 0.0f,
-          "audio callback clears both channel RMS holds on manual meter reset");
+          stereoRmsBuffer.getChannelRmsHoldLevel(1) == 0.0f &&
+          stereoRmsBuffer.getRmsHoldLevel() == 0.0f,
+          "audio callback clears master and both channel RMS holds on manual meter reset");
 
     // Peak hold and clipping latch are published without callback-side allocation.
     juce::AudioBuffer<float> clippingSource(2, 4);
