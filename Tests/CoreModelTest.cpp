@@ -1331,6 +1331,28 @@ int main() {
               dynamicBars.downbeatBeatIndex == 0,
               "bar-grid phase resists one unusually loud syncopated bar");
 
+        // A shifted downbeat phase at the tail must not emit a partial final bar.
+        std::vector<OnsetEvent> shiftedBarAccents;
+        BeatGrid shiftedBeatGrid;
+        shiftedBeatGrid.bpm = 120.0;
+        shiftedBeatGrid.phaseSeconds = 0.1;
+        shiftedBeatGrid.confidence = 0.95f;
+        for (std::size_t i = 0; i < 32; ++i) {
+            const double beatTime = 0.1 + static_cast<double>(i) * 0.5;
+            shiftedBeatGrid.beatTimesSeconds.push_back(beatTime);
+            OnsetEvent accent;
+            accent.frameIndex = i;
+            accent.timeSeconds = beatTime;
+            accent.strength = (i % 4 == 3) ? 2.0f : 0.5f;
+            shiftedBarAccents.push_back(accent);
+        }
+        BarGrid shiftedBars;
+        check(estimateBarGrid(shiftedBarAccents, shiftedBeatGrid, 4, shiftedBars, tempoError) &&
+              shiftedBars.downbeatBeatIndex == 3 &&
+              shiftedBars.barStartTimesSeconds.size() == 7 &&
+              std::abs(shiftedBars.barStartTimesSeconds.back() - 13.6) < 1.0e-9,
+              "bar-grid omits an incomplete final bar when downbeat phase is shifted");
+
         const auto preservedBars = bars.barStartTimesSeconds;
         check(!estimateBarGrid(barAccents, syntheticBeatGrid, 1, bars, tempoError) &&
               bars.barStartTimesSeconds == preservedBars,

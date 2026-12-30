@@ -500,8 +500,14 @@ bool estimateBarGrid(const std::vector<OnsetEvent>& onsets,
     candidate.downbeatBeatIndex = bestPhase;
     candidate.confidence = static_cast<float>(std::clamp(contrast, 0.0, 1.0));
 
-    for (std::size_t beat = bestPhase; beat < beatGrid.beatTimesSeconds.size(); beat += beatsPerBar)
+    // Only publish bars whose full beat range is present. A final downbeat
+    // near the end of the clip is not a complete bar and must not be exposed
+    // as a usable arrangement boundary.
+    for (std::size_t beat = bestPhase;
+         beat + beatsPerBar <= beatGrid.beatTimesSeconds.size();
+         beat += beatsPerBar) {
         candidate.barStartTimesSeconds.push_back(beatGrid.beatTimesSeconds[beat]);
+    }
 
     if (candidate.barStartTimesSeconds.size() < 2) {
         error = "Bar-grid estimation found fewer than two bar starts in the available beat range.";
