@@ -490,8 +490,8 @@ int main() {
           "stereo correlation reports +1 for in-phase channels");
     check(std::abs(stereoRmsBuffer.getMonoCompatibilityRms() - 0.375f) < 0.0001f,
           "mono compatibility RMS preserves the averaged in-phase stereo level");
-    check(stereoRmsBuffer.getStereoWidth() < 0.0001f,
-          "stereo width reports zero for identical in-phase channels");
+    check(std::abs(stereoRmsBuffer.getStereoWidth() - 0.25f) < 0.0001f,
+          "stereo width reports the side-to-total M/S RMS ratio for asymmetric in-phase channels");
     check(std::abs(stereoRmsBuffer.getStereoBalance() + (1.0f / 3.0f)) < 0.0001f,
           "stereo balance reports a leftward offset from asymmetric channel RMS levels");
     check(std::abs(playbackBuffer.getStereoBalance()) < 0.0001f,
