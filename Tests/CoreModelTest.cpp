@@ -427,6 +427,9 @@ int main() {
     check(std::abs(playbackBuffer.getChannelPeakLevel(0) - 0.4f) < 0.0001f &&
           std::abs(playbackBuffer.getChannelPeakLevel(1) - 0.4f) < 0.0001f,
           "stereo meter publishes independent left and right channel peaks");
+    check(std::abs(playbackBuffer.getChannelRmsLevel(0) - playbackBuffer.getChannelRmsLevel(1)) < 0.0001f &&
+          playbackBuffer.getChannelRmsLevel(0) > 0.0f,
+          "stereo meter publishes per-channel RMS values");
     playbackBuffer.process(playbackOutput, 0, 4);
     check(std::abs(playbackOutput.getSample(0, 0) - 0.5f) < 0.0001f &&
           std::abs(playbackOutput.getSample(0, 1) - 0.6f) < 0.0001f &&
@@ -445,8 +448,10 @@ int main() {
           "playback buffer stop command produces silence");
     check(playbackBuffer.getPeakLevel() == 0.0f && playbackBuffer.getRmsLevel() == 0.0f &&
           playbackBuffer.getChannelPeakLevel(0) == 0.0f &&
-          playbackBuffer.getChannelPeakLevel(1) == 0.0f,
-          "playback meter resets all channel peaks to silence after stop");
+          playbackBuffer.getChannelPeakLevel(1) == 0.0f &&
+          playbackBuffer.getChannelRmsLevel(0) == 0.0f &&
+          playbackBuffer.getChannelRmsLevel(1) == 0.0f,
+          "playback meter resets all channel peak and RMS values to silence after stop");
     check(std::abs(playbackBuffer.getPeakHoldLevel() - 0.4f) < 0.0001f,
           "peak hold retains the highest level from the current playback after stop");
     juce::AudioBuffer<float> monoPlaybackSource(1, 3);
@@ -461,6 +466,24 @@ int main() {
           std::abs(playbackOutput.getSample(1, 2) - 0.75f) < 0.0001f &&
           playbackOutput.getMagnitude(3, 1) == 0.0f,
           "mono playback is duplicated to stereo and padded with silence");
+
+    juce::AudioBuffer<float> stereoRmsSource(2, 4);
+    stereoRmsSource.setSample(0, 0, 0.5f);
+    stereoRmsSource.setSample(0, 1, -0.5f);
+    stereoRmsSource.setSample(0, 2, 0.5f);
+    stereoRmsSource.setSample(0, 3, -0.5f);
+    stereoRmsSource.setSample(1, 0, 0.25f);
+    stereoRmsSource.setSample(1, 1, -0.25f);
+    stereoRmsSource.setSample(1, 2, 0.25f);
+    stereoRmsSource.setSample(1, 3, -0.25f);
+    kubilay::audio::AudioPlaybackBuffer stereoRmsBuffer;
+    check(stereoRmsBuffer.prepare(stereoRmsSource), "stereo RMS test audio prepares");
+    stereoRmsBuffer.start();
+    juce::AudioBuffer<float> stereoRmsOutput(2, 4);
+    stereoRmsBuffer.process(stereoRmsOutput, 0, 4);
+    check(std::abs(stereoRmsBuffer.getChannelRmsLevel(0) - 0.5f) < 0.0001f &&
+          std::abs(stereoRmsBuffer.getChannelRmsLevel(1) - 0.25f) < 0.0001f,
+          "left and right RMS readings remain independent for asymmetric stereo audio");
 
     // Peak hold and clipping latch are published without callback-side allocation.
     juce::AudioBuffer<float> clippingSource(2, 4);

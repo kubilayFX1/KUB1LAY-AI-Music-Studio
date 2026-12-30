@@ -22,6 +22,8 @@ bool AudioPlaybackBuffer::prepare(const juce::AudioBuffer<float>& source) noexce
         level.store(0.0f, std::memory_order_release);
     for (auto& level : publishedChannelPeakHold)
         level.store(0.0f, std::memory_order_release);
+    for (auto& level : publishedChannelRms)
+        level.store(0.0f, std::memory_order_release);
     publishedClipping.store(false, std::memory_order_release);
 
     if (source.getNumChannels() <= 0 || source.getNumSamples() <= 0) {
@@ -108,6 +110,8 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
         publishedRms.store(0.0f, std::memory_order_release);
         for (auto& level : publishedChannelPeak)
             level.store(0.0f, std::memory_order_release);
+        for (auto& level : publishedChannelRms)
+            level.store(0.0f, std::memory_order_release);
         return;
     }
 
@@ -134,6 +138,8 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
         playing = false;
     float peak = 0.0f;
     float channelPeaks[2] = {0.0f, 0.0f};
+    double channelSumSquares[2] = {0.0, 0.0};
+    std::uint64_t channelSampleCounts[2] = {0, 0};
     double sumSquares = 0.0;
     std::uint64_t sampleCount = 0;
     for (int channel = 0; channel < output.getNumChannels(); ++channel) {
@@ -144,8 +150,11 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
                 continue;
             const float magnitude = std::abs(sample);
             peak = std::max(peak, magnitude);
-            if (channel < 2)
+            if (channel < 2) {
                 channelPeaks[channel] = std::max(channelPeaks[channel], magnitude);
+                channelSumSquares[channel] += static_cast<double>(sample) * sample;
+                ++channelSampleCounts[channel];
+            }
             sumSquares += static_cast<double>(sample) * sample;
             ++sampleCount;
         }
@@ -160,6 +169,9 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
             publishedChannelPeakHold[(size_t)channel].load(std::memory_order_relaxed);
         if (channelPeaks[channel] > previousChannelHold)
             publishedChannelPeakHold[(size_t)channel].store(channelPeaks[channel], std::memory_order_release);
+        const float channelRms = channelSampleCounts[channel] > 0
+            ? static_cast<float>(std::sqrt(channelSumSquares[channel] / channelSampleCounts[channel])) : 0.0f;
+        publishedChannelRms[(size_t)channel].store(channelRms, std::memory_order_release);
     }
     if (peak >= 1.0f)
         publishedClipping.store(true, std::memory_order_release);
