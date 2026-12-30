@@ -379,6 +379,21 @@ int main() {
               "reopened project rejects an audio asset whose content hash changed");
     }
 
+    // WAV export must resolve project-relative reference assets from the
+    // saved project folder, not the application's working directory.
+    auto audioExportProject = assetProject;
+    const auto exportAudioTrack = std::find_if(audioExportProject.tracks.begin(),
+        audioExportProject.tracks.end(),
+        [](const Track& item) { return item.type == TrackType::Audio; });
+    if (exportAudioTrack != audioExportProject.tracks.end())
+        exportAudioTrack->muted = false;
+    juce::MemoryBlock audioWavBytes;
+    check(kubilay::audio::exportWavFile(audioExportProject, 8000.0, assetProjectFolder,
+                                        audioWavBytes, importError),
+          "WAV export resolves imported Arrangement audio from the project Assets folder");
+    check(audioWavBytes.getSize() > 44,
+          "WAV export with reference audio writes a non-empty PCM payload");
+
     // Offline render must include the saved Arrangement audio clip at its
     // timeline position, honour track pan, and omit muted audio tracks.
     if (audioTrack != assetProject.tracks.end() && !audioTrack->clips.empty()) {

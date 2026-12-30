@@ -613,7 +613,10 @@ private:
                 if (!file.hasFileExtension("wav")) file = file.withFileExtension(".wav");
                 MemoryBlock bytes;
                 std::string error;
-                if (!kubilay::audio::exportWavFile(project, 44100.0, bytes, error))
+                const auto assetDirectory = currentProjectFile.existsAsFile()
+                    ? currentProjectFile.getParentDirectory()
+                    : File::getCurrentWorkingDirectory();
+                if (!kubilay::audio::exportWavFile(project, 44100.0, assetDirectory, bytes, error))
                 { reportError("WAV export failed: " + String(error)); return; }
                 if (!file.replaceWithData(bytes.getData(), bytes.getSize()))
                     reportError("WAV file could not be written.");

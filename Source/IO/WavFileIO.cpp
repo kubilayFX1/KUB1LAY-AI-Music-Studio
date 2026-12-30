@@ -5,12 +5,13 @@ namespace kubilay::audio {
 
 bool exportWavFile(const core::Project& project,
                    double sampleRate,
+                   const juce::File& assetDirectory,
                    juce::MemoryBlock& destination,
                    std::string& error)
 {
     error.clear();
     juce::AudioBuffer<float> rendered;
-    if (!renderProject(project, sampleRate, rendered, error))
+    if (!renderProject(project, sampleRate, assetDirectory, rendered, error))
         return false;
 
     destination.reset();
@@ -35,6 +36,15 @@ bool exportWavFile(const core::Project& project,
     }
 
     return true;
+}
+
+bool exportWavFile(const core::Project& project,
+                   double sampleRate,
+                   juce::MemoryBlock& destination,
+                   std::string& error)
+{
+    return exportWavFile(project, sampleRate, juce::File::getCurrentWorkingDirectory(),
+                          destination, error);
 }
 
 } // namespace kubilay::audio
