@@ -1,6 +1,7 @@
 #include "ProjectModel.h"
 
 #include <cmath>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace kubilay::core {
@@ -92,6 +93,43 @@ std::string validateProject(const Project& project) {
                     return "MIDI note number/velocity must be 0-127 and channel must be 1-16.";
             }
         }
+    }
+
+    // Validate routing only after every track ID is known.
+    std::unordered_map<std::string, const Track*> tracksById;
+    for (const auto& track : project.tracks)
+        tracksById.emplace(track.id, &track);
+
+    for (const auto& track : project.tracks) {
+        if (track.outputBusId.empty())
+            continue;
+        if (track.outputBusId == track.id)
+            return "A track cannot route to itself.";
+        const auto target = tracksById.find(track.outputBusId);
+        if (target == tracksById.end())
+            return "Track output references a bus that does not exist.";
+        if (target->second->type != TrackType::Bus)
+            return "Track output target must be a Bus track.";
+    }
+
+    // Bus-to-bus routing must form an acyclic graph.
+    std::unordered_map<std::string, int> routingState;
+    const auto visitBus = [&](const auto& self, const Track& track) -> bool {
+        int& state = routingState[track.id];
+        if (state == 1) return false;
+        if (state == 2) return true;
+        state = 1;
+        if (!track.outputBusId.empty()) {
+            const auto target = tracksById.find(track.outputBusId);
+            if (target != tracksById.end() && !self(self, *target->second))
+                return false;
+        }
+        state = 2;
+        return true;
+    };
+    for (const auto& track : project.tracks) {
+        if (!visitBus(visitBus, track))
+            return "Track bus routing contains a cycle.";
     }
 
     for (const auto& section : project.sections) {

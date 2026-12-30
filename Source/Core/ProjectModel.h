@@ -40,6 +40,8 @@ struct Track {
     float gainDb = 0.0f;
     float pan = 0.0f;
     std::vector<Clip> clips;
+    // Empty routes directly to the master output; otherwise this must name a Bus track.
+    std::string outputBusId;
 };
 
 struct Section {

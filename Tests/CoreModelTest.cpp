@@ -134,6 +134,46 @@ int main() {
           std::abs(mixerRestored.tracks[0].pan - 0.35f) < 0.0001f,
           "mute, solo, gain and pan survive project save/open");
 
+    // Bus routing model: only Bus tracks can receive routes, and the graph must be acyclic.
+    auto routedProject = project;
+    Track busTrack;
+    busTrack.id = "bus-drums";
+    busTrack.name = "DRUM BUS";
+    busTrack.type = TrackType::Bus;
+    routedProject.tracks.push_back(busTrack);
+    routedProject.tracks[0].outputBusId = "bus-drums";
+    check(validateProject(routedProject).empty(), "audio track can route to an existing Bus track");
+    Project routedRestored;
+    check(projectFromJson(projectToJson(routedProject), routedRestored, jsonError) &&
+          routedRestored.tracks[0].outputBusId == "bus-drums",
+          "track bus routing survives project save/open");
+
+    auto missingBusRoute = routedProject;
+    missingBusRoute.tracks[0].outputBusId = "missing-bus";
+    check(!validateProject(missingBusRoute).empty(), "routing to a missing bus is rejected");
+    auto nonBusRoute = routedProject;
+    nonBusRoute.tracks[0].outputBusId = "track-1";
+    check(!validateProject(nonBusRoute).empty(), "routing to a non-Bus track is rejected");
+    auto selfRoute = routedProject;
+    selfRoute.tracks[1].outputBusId = "bus-drums";
+    check(!validateProject(selfRoute).empty(), "a Bus cannot route to itself");
+    auto cyclicRoute = routedProject;
+    Track secondBus = busTrack;
+    secondBus.id = "bus-mastering";
+    secondBus.name = "MASTERING BUS";
+    secondBus.outputBusId = "bus-drums";
+    cyclicRoute.tracks.push_back(secondBus);
+    cyclicRoute.tracks[1].outputBusId = "bus-mastering";
+    check(!validateProject(cyclicRoute).empty(), "cyclic Bus-to-Bus routing is rejected");
+
+    // Older schema-v1 projects without outputBusId remain loadable and default to master.
+    auto legacyRoutingJson = projectToJson(project);
+    legacyRoutingJson = legacyRoutingJson.replace("    \\\"outputBusId\\\": \\\"\\\",\\n", "");
+    Project legacyRoutingProject;
+    check(projectFromJson(legacyRoutingJson, legacyRoutingProject, jsonError) &&
+          legacyRoutingProject.tracks.size() == 1 && legacyRoutingProject.tracks[0].outputBusId.empty(),
+          "legacy project JSON without bus routing defaults to master output");
+
     // Standard MIDI File round-trip for tempo, track identity and note events.
     juce::MemoryBlock midiBytes;
     std::string midiError;

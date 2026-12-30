@@ -46,6 +46,7 @@ juce::var trackToVar(const Track& track) {
     set(value, "solo", juce::var(track.solo));
     set(value, "gainDb", juce::var(static_cast<double>(track.gainDb)));
     set(value, "pan", juce::var(static_cast<double>(track.pan)));
+    set(value, "outputBusId", stringArray(track.outputBusId));
     juce::Array<juce::var> clips;
     for (const auto& clip : track.clips) clips.add(clipToVar(clip));
     set(value, "clips", juce::var(clips));
@@ -172,6 +173,14 @@ bool parseTrack(const juce::var& value, Track& track) {
         !readInt(value, "type", type) || !readBool(value, "muted", track.muted) ||
         !readBool(value, "solo", track.solo) || !readNumber(value, "gainDb", gain) ||
         !readNumber(value, "pan", pan) || !readArray(value, "clips", clips)) return false;
+    juce::var outputBusField;
+    if (hasObjectProperty(value, "outputBusId", outputBusField)) {
+        if (!outputBusField.isString()) return false;
+        track.outputBusId = outputBusField.toString().toStdString();
+    } else {
+        // Older schema-v1 projects had no routing field and implicitly routed to master.
+        track.outputBusId.clear();
+    }
     track.type = static_cast<TrackType>(type);
     track.gainDb = static_cast<float>(gain);
     track.pan = static_cast<float>(pan);
