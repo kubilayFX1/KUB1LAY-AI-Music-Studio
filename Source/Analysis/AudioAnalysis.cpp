@@ -446,6 +446,11 @@ bool estimateBarGrid(const std::vector<OnsetEvent>& onsets,
     std::vector<double> accentByBeat(beatGrid.beatTimesSeconds.size(), 0.0);
     for (const auto& onset : onsets) {
         const double relative = (onset.timeSeconds - beatGrid.beatTimesSeconds.front()) / beatSeconds;
+        // Ignore attacks outside the observed beat range before converting to
+        // an integer index. Finite timestamps can still exceed long long range.
+        if (relative < -0.5 ||
+            relative > static_cast<double>(accentByBeat.size() - 1) + 0.5)
+            continue;
         const long long nearest = static_cast<long long>(std::llround(relative));
         if (nearest < 0 || static_cast<std::size_t>(nearest) >= accentByBeat.size())
             continue;

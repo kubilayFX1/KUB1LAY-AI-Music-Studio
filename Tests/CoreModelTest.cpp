@@ -1353,6 +1353,20 @@ int main() {
               std::abs(shiftedBars.barStartTimesSeconds.back() - 13.6) < 1.0e-9,
               "bar-grid omits an incomplete final bar when downbeat phase is shifted");
 
+        // Finite but extreme out-of-range timestamps must be ignored safely
+        // rather than overflowing the integer beat-index conversion.
+        auto extremeOutOfRangeAccents = barAccents;
+        OnsetEvent extremeOutOfRangeAccent;
+        extremeOutOfRangeAccent.timeSeconds = 1.0e300;
+        extremeOutOfRangeAccent.strength = 1.0f;
+        extremeOutOfRangeAccents.push_back(extremeOutOfRangeAccent);
+        BarGrid extremeRangeBars;
+        check(estimateBarGrid(extremeOutOfRangeAccents, syntheticBeatGrid, 4,
+                              extremeRangeBars, tempoError) &&
+              extremeRangeBars.downbeatBeatIndex == bars.downbeatBeatIndex &&
+              extremeRangeBars.barStartTimesSeconds == bars.barStartTimesSeconds,
+              "bar-grid safely ignores finite onset timestamps beyond the beat range");
+
         const auto preservedBars = bars.barStartTimesSeconds;
         check(!estimateBarGrid(barAccents, syntheticBeatGrid, 1, bars, tempoError) &&
               bars.barStartTimesSeconds == preservedBars,
