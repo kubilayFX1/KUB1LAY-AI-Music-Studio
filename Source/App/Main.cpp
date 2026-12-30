@@ -213,6 +213,24 @@ public:
         g.setColour(Colour(0xff252b40));
         g.drawHorizontalLine(92, 28.0f, (float)getWidth() - 28.0f);
 
+        const float masterPeak = playbackBuffer.getPeakLevel();
+        const float masterRms = playbackBuffer.getRmsLevel();
+        const float meterWidth = 180.0f;
+        const float meterX = (float)getWidth() - 218.0f;
+        const float meterY = 174.0f;
+        g.setColour(Colour(0xffaab0ca));
+        g.setFont(FontOptions(9.0f, Font::bold));
+        const float peakDb = masterPeak > 0.000001f ? Decibels::gainToDecibels(masterPeak) : -120.0f;
+        const float rmsDb = masterRms > 0.000001f ? Decibels::gainToDecibels(masterRms) : -120.0f;
+        g.drawText("MASTER  PK " + String(peakDb, 1) + " dB  RMS " + String(rmsDb, 1) + " dB",
+                   (int)meterX - 185, 168, 180, 16, Justification::right);
+        g.setColour(Colour(0xff252b40));
+        g.fillRoundedRectangle(meterX, meterY, meterWidth, 8.0f, 3.0f);
+        const float meterFill = jlimit(0.0f, 1.0f, masterPeak);
+        g.setColour(masterPeak >= 1.0f ? Colour(0xffe05265) : Colour(0xff55c99a));
+        if (meterFill > 0.0f)
+            g.fillRoundedRectangle(meterX, meterY, meterWidth * meterFill, 8.0f, 3.0f);
+
         g.setColour(Colour(0xffaab0ca));
         g.setFont(FontOptions(12.0f, Font::bold));
         g.drawText(pianoMode ? "PIANO ROLL" : "ARRANGEMENT", 30, 126, 250, 22, Justification::left);

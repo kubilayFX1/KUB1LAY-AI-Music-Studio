@@ -421,6 +421,9 @@ int main() {
     check(std::abs(playbackOutput.getSample(0, 0) - 0.1f) < 0.0001f &&
           std::abs(playbackOutput.getSample(1, 3) + 0.4f) < 0.0001f,
           "playback buffer outputs prepared stereo samples in order");
+    check(std::abs(playbackBuffer.getPeakLevel() - 0.4f) < 0.0001f &&
+          playbackBuffer.getRmsLevel() > 0.0f && playbackBuffer.getRmsLevel() < 0.4f,
+          "playback buffer publishes block peak and RMS levels");
     playbackBuffer.process(playbackOutput, 0, 4);
     check(std::abs(playbackOutput.getSample(0, 0) - 0.5f) < 0.0001f &&
           std::abs(playbackOutput.getSample(0, 1) - 0.6f) < 0.0001f &&
@@ -435,6 +438,8 @@ int main() {
     check(playbackOutput.getMagnitude(0, 0, 4) == 0.0f &&
           playbackOutput.getMagnitude(1, 0, 4) == 0.0f,
           "playback buffer stop command produces silence");
+    check(playbackBuffer.getPeakLevel() == 0.0f && playbackBuffer.getRmsLevel() == 0.0f,
+          "playback meter resets to silence after stop");
     juce::AudioBuffer<float> monoPlaybackSource(1, 3);
     monoPlaybackSource.setSample(0, 0, 0.25f);
     monoPlaybackSource.setSample(0, 1, 0.5f);
