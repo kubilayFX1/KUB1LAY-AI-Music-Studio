@@ -10,6 +10,7 @@ bool AudioPlaybackBuffer::prepare(const juce::AudioBuffer<float>& source) noexce
 {
     stopRequested.store(true, std::memory_order_release);
     restartRequested.store(false, std::memory_order_release);
+    meterResetRequested.store(false, std::memory_order_release);
     playing = false;
     position = 0;
     leadingSilenceSamples = 0;
@@ -100,6 +101,14 @@ void AudioPlaybackBuffer::process(juce::AudioBuffer<float>& output,
     if (restartRequested.exchange(false, std::memory_order_acq_rel)) {
         position = 0;
         playing = true;
+        publishedPeakHold.store(0.0f, std::memory_order_release);
+        for (auto& level : publishedChannelPeakHold)
+            level.store(0.0f, std::memory_order_release);
+        publishedClipping.store(false, std::memory_order_release);
+        for (auto& clipped : publishedChannelClipping)
+            clipped.store(false, std::memory_order_release);
+    }
+    if (meterResetRequested.exchange(false, std::memory_order_acq_rel)) {
         publishedPeakHold.store(0.0f, std::memory_order_release);
         for (auto& level : publishedChannelPeakHold)
             level.store(0.0f, std::memory_order_release);

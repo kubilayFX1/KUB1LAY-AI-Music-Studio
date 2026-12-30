@@ -48,14 +48,10 @@ public:
         return channel >= 0 && channel < 2
             ? publishedChannelClipping[(size_t)channel].load(std::memory_order_acquire) : false;
     }
+    // Control threads request a reset; the audio callback owns meter-state writes.
     void resetPeakHoldAndClipping() noexcept
     {
-        publishedPeakHold.store(0.0f, std::memory_order_release);
-        for (auto& level : publishedChannelPeakHold)
-            level.store(0.0f, std::memory_order_release);
-        publishedClipping.store(false, std::memory_order_release);
-        for (auto& clipped : publishedChannelClipping)
-            clipped.store(false, std::memory_order_release);
+        meterResetRequested.store(true, std::memory_order_release);
     }
 
 private:
@@ -75,6 +71,7 @@ private:
     bool playing = false; // Audio-thread owned.
     std::atomic<bool> restartRequested{false};
     std::atomic<bool> stopRequested{false};
+    std::atomic<bool> meterResetRequested{false};
 };
 
 } // namespace kubilay::audio
