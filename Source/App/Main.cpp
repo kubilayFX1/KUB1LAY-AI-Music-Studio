@@ -9,6 +9,7 @@
 #include "../IO/ProjectAssetIO.h"
 #include "../Audio/SampleLibrary.h"
 #include "../Audio/AudioPlaybackBuffer.h"
+#include "../Audio/AudioEngine.h"
 
 using namespace juce;
 namespace core = kubilay::core;
@@ -558,38 +559,62 @@ private:
 
     void playReferenceAudio()
     {
-        if (referenceAudio.getNumSamples() <= 0 || referenceInfo.sampleRate <= 0.0) {
-            reportError("Import a WAV or MP3 reference before pressing Play.");
-            return;
-        }
         const double outputRate = deviceSampleRate.load(std::memory_order_acquire);
-        if (!std::isfinite(outputRate) || outputRate <= 0.0) {
-            reportError("The audio device has not reported a valid sample rate.");
+        if (!std::isfinite(outputRate) || outputRate < 8000.0 || outputRate > 384000.0) {
+            reportError("The audio device has not reported a supported sample rate.");
             return;
         }
-        std::int64_t clipStartTick = 0;
-        for (const auto& track : project.tracks) {
-            if (track.type != core::TrackType::Audio || track.muted) continue;
-            const auto clip = std::find_if(track.clips.begin(), track.clips.end(),
-                [](const core::Clip& item) { return !item.sourceAssetId.empty(); });
-            if (clip != track.clips.end()) { clipStartTick = jmax((std::int64_t)0, clip->startTick); break; }
-        }
-        const double startSeconds = (double)clipStartTick / (double)jmax(1u, project.ppq) *
-                                    60.0 / jmax(1.0, project.tempoBpm);
-        const int leadingSilenceSamples = (int)jlimit(0.0, (double)std::numeric_limits<int>::max(),
-                                                       std::round(startSeconds * outputRate));
-        // Stop the callback before replacing its prepared playback memory.
-        shutdownAudio();
-        if (!playbackBuffer.prepareResampled(referenceAudio, referenceInfo.sampleRate, outputRate,
-                                             leadingSilenceSamples)) {
-            setAudioChannels(0, 2);
-            reportError("Could not prepare reference audio for the current device sample rate.");
-            return;
-        }
-        setAudioChannels(0, 2);
-        playbackBuffer.start();
-        showStatus("Playing reference audio at " + String(outputRate, 0) + " Hz.");
+        playbackBuffer.stop();
+        showStatus("Rendering full Arrangement...");
+        importJobs.addJob(new ArrangementRenderJob(this, project, currentProjectFile, outputRate), true);
     }
+
+    class ArrangementRenderJob final : public ThreadPoolJob
+    {
+    public:
+        ArrangementRenderJob(StudioWorkspace* owner, core::Project session,
+                             File sessionFile, double rate)
+            : ThreadPoolJob("Render Arrangement"), workspace(owner),
+              project(std::move(session)), projectFile(std::move(sessionFile)), sampleRate(rate) {}
+
+        JobStatus runJob() override
+        {
+            AudioBuffer<float> rendered;
+            std::string error;
+            const auto assetDirectory = projectFile.existsAsFile()
+                ? projectFile.getParentDirectory() : File::getCurrentWorkingDirectory();
+            const bool success = kubilay::audio::renderProject(
+                project, sampleRate, assetDirectory, rendered, error);
+            MessageManager::callAsync([safe = workspace, audio = std::move(rendered),
+                                      rate = sampleRate, message = std::move(error), success]() mutable
+            {
+                if (safe == nullptr) return;
+                if (!success) {
+                    safe->reportError("Arrangement render failed: " + String(message));
+                    return;
+                }
+
+                // The callback must be stopped before replacing its playback buffer.
+                safe->shutdownAudio();
+                if (!safe->playbackBuffer.prepare(audio)) {
+                    safe->setAudioChannels(0, 2);
+                    safe->reportError("The rendered Arrangement could not be prepared for playback.");
+                    return;
+                }
+                safe->setAudioChannels(0, 2);
+                safe->playbackBuffer.start();
+                safe->showStatus("Playing full Arrangement | " + String(rate, 0) + " Hz");
+                safe->repaint();
+            });
+            return jobHasFinished;
+        }
+
+    private:
+        Component::SafePointer<StudioWorkspace> workspace;
+        core::Project project;
+        File projectFile;
+        double sampleRate = 44100.0;
+    };
 
     void chooseImportReference()
     {
