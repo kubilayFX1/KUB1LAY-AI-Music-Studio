@@ -7,6 +7,7 @@
 #include "../IO/AudioFileIO.h"
 #include "../IO/ProjectAssetIO.h"
 #include "../Audio/SampleLibrary.h"
+#include "../Audio/AudioPlaybackBuffer.h"
 
 using namespace juce;
 namespace core = kubilay::core;
@@ -101,7 +102,12 @@ public:
 
     void getNextAudioBlock(const AudioSourceChannelInfo& bufferToFill) override
     {
-        bufferToFill.clearActiveBufferRegion();
+        if (bufferToFill.buffer == nullptr)
+            return;
+
+        playbackBuffer.process(*bufferToFill.buffer,
+                               bufferToFill.startSample,
+                               bufferToFill.numSamples);
     }
 
     void releaseResources() override {}
@@ -752,6 +758,7 @@ private:
     TextButton saveButton, openButton, importMidiButton, exportMidiButton, exportWavButton, importReferenceButton, scanSamplesButton;
     ThreadPool importJobs{1};
     AudioBuffer<float> referenceAudio;
+    kubilay::audio::AudioPlaybackBuffer playbackBuffer;
     std::vector<kubilay::audio::AudioWaveformPoint> referenceWaveform;
     File referenceFile;
     File currentProjectFile;
