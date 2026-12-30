@@ -484,9 +484,25 @@ int main() {
     check(std::abs(stereoRmsBuffer.getChannelRmsLevel(0) - 0.5f) < 0.0001f &&
           std::abs(stereoRmsBuffer.getChannelRmsLevel(1) - 0.25f) < 0.0001f,
           "left and right RMS readings remain independent for asymmetric stereo audio");
+    check(std::abs(stereoRmsBuffer.getStereoBalance() + (1.0f / 3.0f)) < 0.0001f,
+          "stereo balance reports a leftward offset from asymmetric channel RMS levels");
+    check(std::abs(playbackBuffer.getStereoBalance()) < 0.0001f,
+          "stereo balance reports center for equal left and right RMS levels");
     check(std::abs(stereoRmsBuffer.getChannelRmsHoldLevel(0) - 0.5f) < 0.0001f &&
           std::abs(stereoRmsBuffer.getChannelRmsHoldLevel(1) - 0.25f) < 0.0001f,
           "left and right RMS hold meters retain independent maximum block levels");
+    juce::AudioBuffer<float> rightOnlySource(2, 4);
+    rightOnlySource.clear();
+    rightOnlySource.setSample(1, 0, 0.4f);
+    rightOnlySource.setSample(1, 1, -0.4f);
+    rightOnlySource.setSample(1, 2, 0.4f);
+    rightOnlySource.setSample(1, 3, -0.4f);
+    kubilay::audio::AudioPlaybackBuffer rightOnlyBalanceBuffer;
+    check(rightOnlyBalanceBuffer.prepare(rightOnlySource), "right-only balance test audio prepares");
+    rightOnlyBalanceBuffer.start();
+    rightOnlyBalanceBuffer.process(stereoRmsOutput, 0, 4);
+    check(std::abs(rightOnlyBalanceBuffer.getStereoBalance() - 1.0f) < 0.0001f,
+          "stereo balance reports hard right for right-only audio");
     const float expectedMasterRms = std::sqrt((0.5f * 0.5f + 0.25f * 0.25f) / 2.0f);
     check(std::abs(stereoRmsBuffer.getRmsLevel() - expectedMasterRms) < 0.0001f &&
           std::abs(stereoRmsBuffer.getRmsHoldLevel() - expectedMasterRms) < 0.0001f,

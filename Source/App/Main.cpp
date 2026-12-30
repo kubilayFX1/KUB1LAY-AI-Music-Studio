@@ -233,6 +233,7 @@ public:
         const float rightRms = playbackBuffer.getChannelRmsLevel(1);
         const float leftRmsHold = playbackBuffer.getChannelRmsHoldLevel(0);
         const float rightRmsHold = playbackBuffer.getChannelRmsHoldLevel(1);
+        const float stereoBalance = playbackBuffer.getStereoBalance();
         const bool leftClipping = playbackBuffer.hasChannelClipped(0);
         const bool rightClipping = playbackBuffer.hasChannelClipped(1);
         const float meterWidth = 180.0f;
@@ -278,7 +279,12 @@ public:
             String(leftPeakHoldDb, 1) + " R PK/H " + String(rightPeakDb, 1) + "/" +
             String(rightPeakHoldDb, 1) + "  RMS/H " +
             String(leftRmsDb, 1) + "/" + String(leftRmsHoldDb, 1) + "  " +
-            String(rightRmsDb, 1) + "/" + String(rightRmsHoldDb, 1) + " dB";
+            String(rightRmsDb, 1) + "/" + String(rightRmsHoldDb, 1) + " dB BAL " +
+            (std::abs(stereoBalance) < 0.02f
+                ? String("C")
+                : (stereoBalance < 0.0f
+                    ? String("L ") + String((int)std::round(-stereoBalance * 100.0f)) + "%"
+                    : String("R ") + String((int)std::round(stereoBalance * 100.0f)) + "%"));
         g.setFont(FontOptions(6.5f, Font::bold));
         g.drawText(meterReadout, (int)meterX - 635, 168, 630, 16, Justification::right);
         if (masterClipping) {

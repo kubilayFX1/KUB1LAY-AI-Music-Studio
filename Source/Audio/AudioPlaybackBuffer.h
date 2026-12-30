@@ -3,6 +3,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <atomic>
 #include <array>
+#include <cmath>
 
 namespace kubilay::audio {
 
@@ -42,6 +43,17 @@ public:
     {
         return channel >= 0 && channel < 2
             ? publishedChannelRms[(size_t)channel].load(std::memory_order_acquire) : 0.0f;
+    }
+    // -1 is hard left, +1 is hard right, and 0 is centered.
+    float getStereoBalance() const noexcept
+    {
+        const float left = getChannelRmsLevel(0);
+        const float right = getChannelRmsLevel(1);
+        if (!std::isfinite(left) || !std::isfinite(right))
+            return 0.0f;
+        const float total = left + right;
+        return total > 0.000001f
+            ? juce::jlimit(-1.0f, 1.0f, (right - left) / total) : 0.0f;
     }
     float getChannelRmsHoldLevel(int channel) const noexcept
     {
