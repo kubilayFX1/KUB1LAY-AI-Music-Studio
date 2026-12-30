@@ -237,9 +237,16 @@ bool estimateTempo(const std::vector<OnsetEvent>& onsets,
             const double seedBeatSeconds = 60.0 / seedBpm;
             double weightedBeatNumerator = 0.0;
             double weightedBeatDenominator = 0.0;
+            // Reject intervals that do not plausibly fit the seed pulse before
+            // refinement. False-positive onsets otherwise split one beat into
+            // two misleading short intervals and pull the least-squares fit.
+            const double seedInlierTolerance = std::max(0.04, seedBeatSeconds * 0.12);
             for (const auto& interval : intervals) {
                 const int beats = static_cast<int>(std::round(interval.seconds / seedBeatSeconds));
                 if (beats < 1 || beats > 8)
+                    continue;
+                const double residual = std::abs(interval.seconds - beats * seedBeatSeconds);
+                if (residual > seedInlierTolerance)
                     continue;
                 const double weight = 1.0 / std::sqrt(static_cast<double>(beats));
                 weightedBeatNumerator += weight * beats * interval.seconds;
@@ -248,8 +255,8 @@ bool estimateTempo(const std::vector<OnsetEvent>& onsets,
             if (weightedBeatDenominator <= 0.0)
                 continue;
 
-            // Refine the seed using a weighted least-squares fit. This reduces
-            // BPM bias from quantized or slightly jittered onset timestamps.
+            // Refine only from pulse-consistent intervals, limiting the effect
+            // of spurious onset detections while retaining weighted least squares.
             const double beatSeconds = weightedBeatNumerator / weightedBeatDenominator;
             const double candidateBpm = 60.0 / beatSeconds;
             if (!std::isfinite(candidateBpm) ||
@@ -261,7 +268,7 @@ bool estimateTempo(const std::vector<OnsetEvent>& onsets,
             double totalWeight = 0.0;
             for (const auto& interval : intervals) {
                 const int beats = static_cast<int>(std::round(interval.seconds / beatSeconds));
-                if (beats < 1 || beats > 4)
+                if (beats < 1 || beats > 8)
                     continue;
                 const double residual = std::abs(interval.seconds - beats * beatSeconds);
                 const double normalized = residual / tolerance;

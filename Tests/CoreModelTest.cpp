@@ -1183,6 +1183,32 @@ int main() {
               estimate.confidence > 0.95f,
               "tempo estimator recovers a stable pulse across a six-beat onset gap");
 
+        // A few false-positive onset detections should not pull the fitted
+        // pulse away from the regular beat grid.
+        std::vector<OnsetEvent> noisyOnsets;
+        for (std::size_t i = 0; i < 19; ++i) {
+            OnsetEvent beat;
+            beat.frameIndex = i;
+            beat.startSample = i * 1000;
+            beat.timeSeconds = static_cast<double>(i) * 0.6;
+            beat.strength = 1.0f;
+            noisyOnsets.push_back(beat);
+            if (i == 3 || i == 8 || i == 13) {
+                OnsetEvent falsePositive = beat;
+                falsePositive.timeSeconds += 0.25;
+                falsePositive.strength = 0.2f;
+                noisyOnsets.push_back(falsePositive);
+            }
+        }
+        std::sort(noisyOnsets.begin(), noisyOnsets.end(),
+                  [](const OnsetEvent& left, const OnsetEvent& right) {
+                      return left.timeSeconds < right.timeSeconds;
+                  });
+        check(estimateTempo(noisyOnsets, 60.0, 180.0, estimate, tempoError) &&
+              std::abs(estimate.bpm - 100.0) < 0.5 &&
+              estimate.confidence > 0.55f,
+              "tempo estimator resists occasional false-positive onset detections");
+
         // Validate common musical tempos across a broad operating range.
         const double referenceTempos[] = {60.0, 90.0, 120.0, 140.0, 160.0};
         for (const double referenceBpm : referenceTempos) {
