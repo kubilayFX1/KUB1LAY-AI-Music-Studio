@@ -1066,9 +1066,11 @@ bool estimateBassPitch(const MonoAnalysisBuffer& source,
             secondEnergy = noteEnergy[i];
         }
     }
+    const double normalizedBassEvidence = bestEnergy /
+        (static_cast<double>(windowSize) * totalWindowEnergy);
     if (!std::isfinite(bestEnergy) || bestEnergy <= 1.0e-12 ||
-        totalWindowEnergy <= 1.0e-12) {
-        error = "Bass-pitch analysis found no usable energy in the supported bass register.";
+        totalWindowEnergy <= 1.0e-12 || normalizedBassEvidence < 0.002) {
+        error = "Bass-pitch analysis found no sufficiently strong energy in the supported bass register.";
         return false;
     }
 

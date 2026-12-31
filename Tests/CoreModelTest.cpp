@@ -1970,6 +1970,17 @@ int main() {
               bass.stableFrameRatio > 0.95f,
               "bass pitch estimation remains stable at lower input amplitude");
 
+        MonoAnalysisBuffer highFrequencyOnlyBass;
+        highFrequencyOnlyBass.sampleRate = sampleRate;
+        highFrequencyOnlyBass.samples.resize(16384);
+        for (std::size_t i = 0; i < highFrequencyOnlyBass.samples.size(); ++i) {
+            const double time = static_cast<double>(i) / sampleRate;
+            highFrequencyOnlyBass.samples[i] = static_cast<float>(
+                0.7 * std::sin(2.0 * 3.141592653589793 * 1200.0 * time));
+        }
+        check(!estimateBassPitch(highFrequencyOnlyBass, bass, bassError),
+              "bass estimator rejects signals with no meaningful energy in its supported register");
+
         MonoAnalysisBuffer dcOnlyBass;
         dcOnlyBass.sampleRate = sampleRate;
         dcOnlyBass.samples.assign(16384, 0.35f);
