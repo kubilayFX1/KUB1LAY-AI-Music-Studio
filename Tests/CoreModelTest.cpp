@@ -1981,6 +1981,20 @@ int main() {
         }
         check(estimateBassPitch(highRateBass, bass, bassError) && bass.midiNote == 29,
               "bass estimator separates adjacent low notes at a 48 kHz sample rate");
+
+        MonoAnalysisBuffer harmonicBass;
+        harmonicBass.sampleRate = sampleRate;
+        harmonicBass.samples.resize(16384);
+        const double harmonicFundamental = 440.0 * std::pow(2.0, (36 - 69) / 12.0);
+        for (std::size_t i = 0; i < harmonicBass.samples.size(); ++i) {
+            const double time = static_cast<double>(i) / sampleRate;
+            harmonicBass.samples[i] = static_cast<float>(
+                0.22 * std::sin(2.0 * 3.141592653589793 * harmonicFundamental * time) +
+                0.85 * std::sin(2.0 * 3.141592653589793 * harmonicFundamental * 2.0 * time) +
+                0.30 * std::sin(2.0 * 3.141592653589793 * harmonicFundamental * 3.0 * time));
+        }
+        check(estimateBassPitch(harmonicBass, bass, bassError) && bass.midiNote == 36,
+              "bass estimator recovers a fundamental when its second harmonic is stronger");
     }
 
     if (failures != 0) {

@@ -966,23 +966,25 @@ bool estimateBassPitch(const MonoAnalysisBuffer& source,
 
     const std::size_t frameCount = 1 + (source.samples.size() - windowSize) / hopSize;
     constexpr std::size_t noteCount = lastMidiNote - firstMidiNote + 1;
+    constexpr std::size_t harmonicCount = 4;
+    constexpr std::array<double, harmonicCount> harmonicWeights{1.0, 0.5, 0.3333333333, 0.25};
     std::array<double, noteCount> noteEnergy{};
     std::array<std::size_t, noteCount> winningFrameCounts{};
-    std::array<double, noteCount> goertzelCoefficients{};
-    std::array<bool, noteCount> validCandidates{};
+    std::array<std::array<double, harmonicCount>, noteCount> coefficients{};
+    std::array<std::array<bool, harmonicCount>, noteCount> validHarmonics{};
     std::array<double, windowSize> windowedFrame{};
+
     for (int midiNote = firstMidiNote; midiNote <= lastMidiNote; ++midiNote) {
         const auto noteIndex = static_cast<std::size_t>(midiNote - firstMidiNote);
-        const double frequency = 440.0 * std::pow(2.0, (midiNote - 69) / 12.0);
-        if (frequency >= source.sampleRate * 0.5)
-            continue;
-        if (frequency <= 0.0)
-            continue;
-        // Evaluate the exact equal-tempered candidate frequency instead of
-        // snapping to the nearest FFT bin, which can merge low bass notes.
-        goertzelCoefficients[noteIndex] = 2.0 * std::cos(
-            2.0 * pi * frequency / source.sampleRate);
-        validCandidates[noteIndex] = true;
+        const double fundamental = 440.0 * std::pow(2.0, (midiNote - 69) / 12.0);
+        for (std::size_t harmonic = 0; harmonic < harmonicCount; ++harmonic) {
+            const double frequency = fundamental * static_cast<double>(harmonic + 1);
+            if (frequency >= source.sampleRate * 0.5)
+                continue;
+            coefficients[noteIndex][harmonic] = 2.0 * std::cos(
+                2.0 * pi * frequency / source.sampleRate);
+            validHarmonics[noteIndex][harmonic] = true;
+        }
     }
     double totalWindowEnergy = 0.0;
 
@@ -1001,20 +1003,24 @@ bool estimateBassPitch(const MonoAnalysisBuffer& source,
             continue;
 
         for (std::size_t noteIndex = 0; noteIndex < noteCount; ++noteIndex) {
-            if (!validCandidates[noteIndex])
+            if (!validHarmonics[noteIndex][0])
                 continue;
-            const double coefficient = goertzelCoefficients[noteIndex];
-            double previous = 0.0;
-            double previous2 = 0.0;
-            for (std::size_t i = 0; i < windowSize; ++i) {
-                const double current = windowedFrame[i] + coefficient * previous - previous2;
-                previous2 = previous;
-                previous = current;
+            for (std::size_t harmonic = 0; harmonic < harmonicCount; ++harmonic) {
+                if (!validHarmonics[noteIndex][harmonic])
+                    continue;
+                const double coefficient = coefficients[noteIndex][harmonic];
+                double previous = 0.0;
+                double previous2 = 0.0;
+                for (std::size_t i = 0; i < windowSize; ++i) {
+                    const double current = windowedFrame[i] + coefficient * previous - previous2;
+                    previous2 = previous;
+                    previous = current;
+                }
+                const double power = std::max(0.0, previous * previous +
+                    previous2 * previous2 - coefficient * previous * previous2);
+                frameNoteEnergy[noteIndex] += power * harmonicWeights[harmonic];
             }
-            const double power = std::max(0.0, previous * previous +
-                previous2 * previous2 - coefficient * previous * previous2);
-            frameNoteEnergy[noteIndex] = power;
-            noteEnergy[noteIndex] += power;
+            noteEnergy[noteIndex] += frameNoteEnergy[noteIndex];
         }
         const auto frameWinner = static_cast<std::size_t>(
             std::distance(frameNoteEnergy.begin(),
