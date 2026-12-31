@@ -2095,6 +2095,24 @@ int main() {
                   "adaptive bass window resolves neighboring low notes at 32 kHz");
         }
 
+        // Half-rate audio must still resolve neighboring low-bass pitches.
+        for (const int midiNote : {28, 29, 30}) {
+            MonoAnalysisBuffer halfRateBass;
+            halfRateBass.sampleRate = 22050.0;
+            halfRateBass.samples.resize(22050);
+            const double halfRateFrequency = 440.0 *
+                std::pow(2.0, (midiNote - 69) / 12.0);
+            for (std::size_t i = 0; i < halfRateBass.samples.size(); ++i) {
+                const double time = static_cast<double>(i) / halfRateBass.sampleRate;
+                halfRateBass.samples[i] = static_cast<float>(
+                    0.65 * std::sin(2.0 * 3.141592653589793 *
+                                   halfRateFrequency * time));
+            }
+            check(estimateBassPitch(halfRateBass, bass, bassError) &&
+                  bass.midiNote == midiNote,
+                  "adaptive bass window resolves neighboring low notes at 22.05 kHz");
+        }
+
         MonoAnalysisBuffer harmonicBass;
         harmonicBass.sampleRate = sampleRate;
         harmonicBass.samples.resize(16384);
