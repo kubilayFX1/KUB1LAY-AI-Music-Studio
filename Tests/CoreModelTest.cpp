@@ -1493,6 +1493,38 @@ int main() {
                   "stable tempo fixtures produce high confidence and complete interval counts");
         }
 
+        // If every detected attack is one second apart, 60 BPM is the
+        // directly supported pulse; do not report its unsupported 120 BPM double.
+        std::vector<OnsetEvent> oneSecondOnsets;
+        for (std::size_t i = 0; i < 13; ++i) {
+            OnsetEvent event;
+            event.frameIndex = i;
+            event.startSample = i * 1000;
+            event.timeSeconds = static_cast<double>(i);
+            event.strength = 1.0f;
+            oneSecondOnsets.push_back(event);
+        }
+        check(estimateTempo(oneSecondOnsets, 40.0, 200.0, estimate, tempoError) &&
+              std::abs(estimate.bpm - 60.0) < 0.05,
+              "tempo ambiguity prefers the pulse supported by direct beat-to-beat attacks");
+
+        // A mixture of beat intervals and occasional missed beats must retain
+        // the faster pulse when the shorter intervals directly support it.
+        std::vector<OnsetEvent> mixedMissedBeatOnsets;
+        double mixedTime = 0.0;
+        for (std::size_t i = 0; i < 17; ++i) {
+            OnsetEvent event;
+            event.frameIndex = i;
+            event.startSample = i * 1000;
+            event.timeSeconds = mixedTime;
+            event.strength = 1.0f;
+            mixedMissedBeatOnsets.push_back(event);
+            mixedTime += (i % 3 == 1) ? 1.0 : 0.5;
+        }
+        check(estimateTempo(mixedMissedBeatOnsets, 40.0, 200.0, estimate, tempoError) &&
+              std::abs(estimate.bpm - 120.0) < 0.8,
+              "tempo ambiguity preserves the faster pulse when direct beat evidence exists");
+
         // Small alternating timing deviations simulate real onset jitter.
         std::vector<OnsetEvent> jitteredOnsets;
         for (std::size_t i = 0; i < 17; ++i) {

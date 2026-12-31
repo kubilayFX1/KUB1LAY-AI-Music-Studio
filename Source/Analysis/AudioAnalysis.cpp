@@ -245,6 +245,7 @@ bool estimateTempo(const std::vector<OnsetEvent>& onsets,
     double bestBpm = 0.0;
     double bestScore = -1.0;
     double bestTotalWeight = 0.0;
+    double bestSingleBeatSupport = -1.0;
     for (const auto& seed : intervals) {
         for (int multiple = 1; multiple <= 8; ++multiple) {
             const double seedBpm = 60.0 * multiple / seed.seconds;
@@ -283,6 +284,7 @@ bool estimateTempo(const std::vector<OnsetEvent>& onsets,
             const double tolerance = std::max(0.025, beatSeconds * 0.08);
             double score = 0.0;
             double totalWeight = 0.0;
+            double singleBeatSupport = 0.0;
             for (const auto& interval : intervals) {
                 const int beats = static_cast<int>(std::round(interval.seconds / beatSeconds));
                 if (beats < 1 || beats > 8)
@@ -293,10 +295,22 @@ bool estimateTempo(const std::vector<OnsetEvent>& onsets,
                 const double weight = interval.weight / std::sqrt(static_cast<double>(beats));
                 score += fit * weight;
                 totalWeight += weight;
+                if (beats == 1)
+                    singleBeatSupport += fit * interval.weight;
             }
-            if (totalWeight > 0.0 && score > bestScore) {
+            // When two tempo candidates explain the same intervals equally well,
+            // prefer the pulse supported by direct beat-to-beat attacks rather
+            // than one that treats every detected interval as a skipped beat.
+            const double singleBeatSupportRatio = totalWeight > 0.0
+                ? singleBeatSupport / totalWeight : 0.0;
+            const double scoreTolerance = 1.0e-9;
+            if (totalWeight > 0.0 &&
+                (score > bestScore + scoreTolerance ||
+                 (std::abs(score - bestScore) <= scoreTolerance &&
+                  singleBeatSupportRatio > bestSingleBeatSupport))) {
                 bestScore = score;
                 bestTotalWeight = totalWeight;
+                bestSingleBeatSupport = singleBeatSupportRatio;
                 bestBpm = candidateBpm;
             }
         }
