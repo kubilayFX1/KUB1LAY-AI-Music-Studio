@@ -1345,6 +1345,20 @@ int main() {
               sparseBars.confidence > 0.0f,
               "bar-grid confidence decreases when accent evidence covers only a small part of the clip");
 
+        // Repeated downbeat-only evidence should be less certain than
+        // accents distributed across every beat in each complete bar.
+        std::vector<OnsetEvent> downbeatOnlyAccents;
+        for (std::size_t bar = 0; bar < 8; ++bar) {
+            auto accent = barAccents[bar * 4];
+            downbeatOnlyAccents.push_back(accent);
+        }
+        BarGrid downbeatOnlyBars;
+        check(estimateBarGrid(downbeatOnlyAccents, syntheticBeatGrid, 4,
+                              downbeatOnlyBars, tempoError) &&
+              downbeatOnlyBars.confidence < bars.confidence &&
+              downbeatOnlyBars.confidence > 0.0f,
+              "bar-grid confidence reflects beat-level evidence coverage within active bars");
+
         // One unusually loud syncopated bar must not outweigh the repeated
         // downbeat pattern across quieter bars.
         std::vector<OnsetEvent> dynamicBarAccents;
