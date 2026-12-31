@@ -11,9 +11,9 @@ jobs:
       - name: Repeat core model test with per-run crash logs
         shell: pwsh
         run: |
-          for ($i = 1; $i -le 20; $i++) {
+          for ($i = 1; $i -le 100; $i++) {
             $log = Join-Path $env:RUNNER_TEMP "core-model-$i.log"
-            Write-Host "CoreModelTest run $i/20"
+            Write-Host "CoreModelTest run $i/100"
             & .\build\Release\CoreModelTest.exe *> $log
             $exitCode = $LASTEXITCODE
             if ($exitCode -ne 0) {
