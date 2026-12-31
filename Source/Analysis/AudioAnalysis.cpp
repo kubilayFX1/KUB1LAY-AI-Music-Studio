@@ -660,4 +660,91 @@ bool analyzePitchClassProfile(const MonoAnalysisBuffer& source,
     return true;
 }
 
+
+bool estimateMusicalKey(const PitchClassProfile& profile,
+                        KeyEstimate& destination,
+                        std::string& error) {
+    // Krumhansl-Schmuckler-style tonal profiles, ordered C through B.
+    constexpr std::array<double, 12> majorTemplate = {
+        6.35, 2.23, 3.48, 2.33, 4.38, 4.09,
+        2.52, 5.19, 2.39, 3.66, 2.29, 2.88
+    };
+    constexpr std::array<double, 12> minorTemplate = {
+        6.33, 2.68, 3.52, 5.38, 2.60, 3.53,
+        2.54, 4.75, 3.98, 2.69, 3.34, 3.17
+    };
+
+    double profileMean = 0.0;
+    for (const float value : profile.normalizedEnergy) {
+        if (!std::isfinite(value) || value < 0.0f) {
+            error = "Key estimation requires finite, non-negative chroma energies.";
+            return false;
+        }
+        profileMean += value;
+    }
+    profileMean /= 12.0;
+    if (profileMean <= 1.0e-12 || profile.analyzedFrameCount == 0) {
+        error = "Key estimation requires a non-empty chroma profile.";
+        return false;
+    }
+
+    std::array<double, 12> centeredProfile{};
+    double profileVariance = 0.0;
+    for (std::size_t i = 0; i < 12; ++i) {
+        centeredProfile[i] = static_cast<double>(profile.normalizedEnergy[i]) - profileMean;
+        profileVariance += centeredProfile[i] * centeredProfile[i];
+    }
+    if (profileVariance <= 1.0e-18) {
+        error = "Key estimation cannot distinguish a uniform pitch-class profile.";
+        return false;
+    }
+
+    struct Candidate {
+        std::size_t tonic = 0;
+        bool minor = false;
+        double correlation = -2.0;
+    };
+    Candidate best;
+    double secondBest = -2.0;
+    const double profileNorm = std::sqrt(profileVariance);
+
+    for (std::size_t tonic = 0; tonic < 12; ++tonic) {
+        for (int mode = 0; mode < 2; ++mode) {
+            const auto& tonalTemplate = mode == 0 ? majorTemplate : minorTemplate;
+            double templateMean = 0.0;
+            for (const double value : tonalTemplate)
+                templateMean += value;
+            templateMean /= 12.0;
+
+            double covariance = 0.0;
+            double templateVariance = 0.0;
+            for (std::size_t pitch = 0; pitch < 12; ++pitch) {
+                const double centeredTemplate =
+                    tonalTemplate[(pitch + 12 - tonic) % 12] - templateMean;
+                covariance += centeredProfile[pitch] * centeredTemplate;
+                templateVariance += centeredTemplate * centeredTemplate;
+            }
+            const double correlation = covariance /
+                (profileNorm * std::sqrt(templateVariance));
+            if (correlation > best.correlation) {
+                secondBest = best.correlation;
+                best = Candidate{tonic, mode == 1, correlation};
+            } else if (correlation > secondBest) {
+                secondBest = correlation;
+            }
+        }
+    }
+
+    KeyEstimate candidate;
+    candidate.tonicPitchClass = best.tonic;
+    candidate.isMinor = best.minor;
+    candidate.confidence = static_cast<float>(
+        std::clamp((best.correlation + 1.0) * 0.5, 0.0, 1.0));
+    candidate.runnerUpMargin = static_cast<float>(
+        std::clamp(best.correlation - secondBest, 0.0, 1.0));
+    destination = candidate;
+    error.clear();
+    return true;
+}
+
 } // namespace kubilay::analysis

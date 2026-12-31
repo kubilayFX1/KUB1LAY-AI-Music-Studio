@@ -114,4 +114,20 @@ bool analyzePitchClassProfile(const MonoAnalysisBuffer& source,
                               PitchClassProfile& destination,
                               std::string& error);
 
+
+struct KeyEstimate {
+    // C=0, C#=1, ... B=11.
+    std::size_t tonicPitchClass = 0;
+    bool isMinor = false;
+    float confidence = 0.0f;
+    float runnerUpMargin = 0.0f;
+};
+
+// Compares a normalized chroma profile against rotated major/minor tonal
+// templates. Confidence is the best Pearson correlation mapped to [0,1];
+// runnerUpMargin reports separation from the second-best key candidate.
+bool estimateMusicalKey(const PitchClassProfile& profile,
+                        KeyEstimate& destination,
+                        std::string& error);
+
 } // namespace kubilay::analysis

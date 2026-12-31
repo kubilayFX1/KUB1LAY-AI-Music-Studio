@@ -1743,6 +1743,58 @@ int main() {
               "pitch-class analyzer rejects audio shorter than one analysis window");
     }
 
+
+    std::cerr << "[diag] section: Key estimation should identify major and relative-minor tonal profiles." << std::endl;
+    {
+        using namespace kubilay::analysis;
+        const auto makeScaleProfile = [](const std::array<std::size_t, 7>& scale,
+                                         std::size_t tonic) {
+            PitchClassProfile profile;
+            profile.analyzedFrameCount = 64;
+            for (const auto pitch : scale)
+                profile.normalizedEnergy[(pitch + tonic) % 12] = 0.12f;
+            profile.normalizedEnergy[tonic] = 0.24f;
+            profile.normalizedEnergy[(tonic + 7) % 12] = 0.16f;
+            float total = 0.0f;
+            for (const auto value : profile.normalizedEnergy)
+                total += value;
+            for (auto& value : profile.normalizedEnergy)
+                value /= total;
+            return profile;
+        };
+        const std::array<std::size_t, 7> majorScale = {0, 2, 4, 5, 7, 9, 11};
+        const std::array<std::size_t, 7> minorScale = {0, 2, 3, 5, 7, 8, 10};
+        KeyEstimate key;
+        std::string keyError;
+        const auto cMajorProfile = makeScaleProfile(majorScale, 0);
+        check(estimateMusicalKey(cMajorProfile, key, keyError) &&
+              key.tonicPitchClass == 0 && !key.isMinor,
+              "key estimator identifies a synthetic C-major tonal profile");
+        check(key.confidence > 0.70f && key.runnerUpMargin >= 0.0f,
+              "key estimate exposes bounded confidence and runner-up separation");
+
+        const auto aMinorProfile = makeScaleProfile(minorScale, 9);
+        check(estimateMusicalKey(aMinorProfile, key, keyError) &&
+              key.tonicPitchClass == 9 && key.isMinor,
+              "key estimator identifies a synthetic A-minor tonal profile");
+
+        const auto previousTonic = key.tonicPitchClass;
+        auto invalidProfile = cMajorProfile;
+        invalidProfile.normalizedEnergy[3] = std::numeric_limits<float>::quiet_NaN();
+        check(!estimateMusicalKey(invalidProfile, key, keyError) &&
+              key.tonicPitchClass == previousTonic,
+              "non-finite chroma values are rejected without replacing the prior key estimate");
+        PitchClassProfile uniformProfile;
+        uniformProfile.analyzedFrameCount = 32;
+        uniformProfile.normalizedEnergy.fill(1.0f / 12.0f);
+        check(!estimateMusicalKey(uniformProfile, key, keyError) &&
+              key.tonicPitchClass == previousTonic,
+              "uniform chroma energy is rejected as tonally ambiguous");
+        PitchClassProfile emptyProfile;
+        check(!estimateMusicalKey(emptyProfile, key, keyError),
+              "empty chroma profiles are rejected");
+    }
+
     if (failures != 0) {
         std::cerr << failures << " project model test(s) failed.\n";
         return 1;
