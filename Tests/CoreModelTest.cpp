@@ -2100,6 +2100,25 @@ int main() {
         }
         check(estimateBassPitch(octaveBass, bass, bassError) && bass.midiNote == 48,
               "bass estimator does not mistake a strong note for its sub-octave harmonic");
+
+        MonoAnalysisBuffer competingBass;
+        competingBass.sampleRate = sampleRate;
+        competingBass.samples.resize(16384);
+        const double dominantBassFrequency = 440.0 *
+            std::pow(2.0, (40 - 69) / 12.0);
+        const double secondaryBassFrequency = 440.0 *
+            std::pow(2.0, (45 - 69) / 12.0);
+        for (std::size_t i = 0; i < competingBass.samples.size(); ++i) {
+            const double time = static_cast<double>(i) / sampleRate;
+            competingBass.samples[i] = static_cast<float>(
+                0.60 * std::sin(2.0 * 3.141592653589793 *
+                               dominantBassFrequency * time) +
+                0.18 * std::sin(2.0 * 3.141592653589793 *
+                               secondaryBassFrequency * time));
+        }
+        check(estimateBassPitch(competingBass, bass, bassError) &&
+              bass.midiNote == 40,
+              "bass estimator tracks the dominant note when a weaker independent bass note is present");
     }
 
     if (failures != 0) {
