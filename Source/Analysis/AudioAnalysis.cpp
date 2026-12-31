@@ -898,9 +898,14 @@ bool estimateChord(const PitchClassProfile& profile,
 
     for (std::size_t root = 0; root < 12; ++root) {
         for (std::size_t quality = 0; quality < intervals.size(); ++quality) {
+            // Chroma contains relative pitch-class energy, so a binary template
+            // cannot distinguish symmetric augmented chords or sus-chord inversions.
+            // Encode the expected root/third(or suspension)/fifth energy hierarchy
+            // to preserve root evidence when the root is the strongest chord tone.
+            constexpr std::array<double, 3> toneWeights = {{0.50, 0.30, 0.20}};
             std::array<double, 12> chordTemplate{};
-            for (const auto interval : intervals[quality])
-                chordTemplate[(root + interval) % 12] = 1.0;
+            for (std::size_t tone = 0; tone < intervals[quality].size(); ++tone)
+                chordTemplate[(root + intervals[quality][tone]) % 12] = toneWeights[tone];
 
             double templateMean = 0.0;
             for (const double value : chordTemplate)
