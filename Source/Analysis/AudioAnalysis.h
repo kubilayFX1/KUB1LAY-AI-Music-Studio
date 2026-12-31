@@ -175,4 +175,20 @@ bool estimateChord(const PitchClassProfile& profile,
                    ChordEstimate& destination,
                    std::string& error);
 
+
+struct BassPitchEstimate {
+    // MIDI note number in the supported bass register (28-55).
+    int midiNote = 0;
+    double frequencyHz = 0.0;
+    float confidence = 0.0f;
+    std::size_t analyzedFrameCount = 0;
+};
+
+// Estimates the strongest fundamental candidate in the bass register using
+// overlapping Hann-windowed Goertzel measurements. This is a bass-note
+// estimate, not a polyphonic transcription.
+bool estimateBassPitch(const MonoAnalysisBuffer& source,
+                       BassPitchEstimate& destination,
+                       std::string& error);
+
 } // namespace kubilay::analysis

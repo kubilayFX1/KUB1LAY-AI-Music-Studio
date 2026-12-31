@@ -1896,6 +1896,51 @@ int main() {
               "non-finite chroma is rejected by chord estimation");
     }
 
+
+    std::cerr << "[diag] section: Bass-register pitch estimation should identify low MIDI fundamentals." << std::endl;
+    {
+        using namespace kubilay::analysis;
+        constexpr double sampleRate = 8000.0;
+        BassPitchEstimate bass;
+        std::string bassError;
+        for (const int midiNote : {36, 43, 48, 52}) {
+            MonoAnalysisBuffer bassSource;
+            bassSource.sampleRate = sampleRate;
+            bassSource.samples.resize(16384);
+            const double frequency = 440.0 * std::pow(2.0, (midiNote - 69) / 12.0);
+            for (std::size_t i = 0; i < bassSource.samples.size(); ++i) {
+                const double time = static_cast<double>(i) / sampleRate;
+                bassSource.samples[i] = static_cast<float>(
+                    0.7 * std::sin(2.0 * 3.141592653589793 * frequency * time));
+            }
+            check(estimateBassPitch(bassSource, bass, bassError) &&
+                  bass.midiNote == midiNote &&
+                  std::abs(bass.frequencyHz - frequency) < 0.001 &&
+                  bass.analyzedFrameCount > 0,
+                  "bass estimator identifies a synthetic low-register MIDI fundamental");
+        }
+
+        const auto previousBassNote = bass.midiNote;
+        MonoAnalysisBuffer silentBass;
+        silentBass.sampleRate = sampleRate;
+        silentBass.samples.assign(8192, 0.0f);
+        check(!estimateBassPitch(silentBass, bass, bassError) &&
+              bass.midiNote == previousBassNote,
+              "silent bass input is rejected without replacing the previous estimate");
+
+        auto invalidBass = silentBass;
+        invalidBass.samples[100] = std::numeric_limits<float>::quiet_NaN();
+        check(!estimateBassPitch(invalidBass, bass, bassError) &&
+              bass.midiNote == previousBassNote,
+              "non-finite bass input is rejected without replacing the previous estimate");
+
+        MonoAnalysisBuffer shortBass;
+        shortBass.sampleRate = sampleRate;
+        shortBass.samples.assign(2048, 0.1f);
+        check(!estimateBassPitch(shortBass, bass, bassError),
+              "bass estimator rejects audio shorter than one analysis window");
+    }
+
     if (failures != 0) {
         std::cerr << failures << " project model test(s) failed.\n";
         return 1;
