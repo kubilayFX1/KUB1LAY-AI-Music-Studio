@@ -470,7 +470,11 @@ bool estimateBarGrid(const std::vector<OnsetEvent>& onsets,
             continue;
         const double beatTime = beatGrid.beatTimesSeconds[static_cast<std::size_t>(nearest)];
         if (std::abs(onset.timeSeconds - beatTime) <= std::max(0.04, beatSeconds * 0.18))
-            accentByBeat[static_cast<std::size_t>(nearest)] += onset.strength;
+            // Multiple detections inside one beat-alignment window may be duplicate
+            // attacks from the same transient. Keep the strongest observation so
+            // detector clustering cannot manufacture extra metrical accent energy.
+            auto& beatAccent = accentByBeat[static_cast<std::size_t>(nearest)];
+            beatAccent = std::max(beatAccent, static_cast<double>(onset.strength));
     }
 
     // Normalize accent energy inside each bar so one unusually loud bar

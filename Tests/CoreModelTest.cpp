@@ -1449,6 +1449,24 @@ int main() {
               bars.barStartTimesSeconds == preservedBars,
               "bar-grid rejects accents outside beat-alignment tolerance without replacing prior bars");
 
+        // Repeated detections of the same transient inside one beat window
+        // must not count as multiple independent accent observations.
+        auto duplicatedBeatAccents = barAccents;
+        for (std::size_t i = 0; i < barAccents.size(); ++i) {
+            if (i % 4 == 1)
+                duplicatedBeatAccents.push_back(barAccents[i]);
+        }
+        std::sort(duplicatedBeatAccents.begin(), duplicatedBeatAccents.end(),
+                  [](const OnsetEvent& left, const OnsetEvent& right) {
+                      return left.timeSeconds < right.timeSeconds;
+                  });
+        BarGrid duplicatedBars;
+        check(estimateBarGrid(duplicatedBeatAccents, syntheticBeatGrid, 4,
+                              duplicatedBars, tempoError) &&
+              duplicatedBars.downbeatBeatIndex == bars.downbeatBeatIndex &&
+              std::abs(duplicatedBars.confidence - bars.confidence) < 1.0e-6f,
+              "duplicate detections within a beat window do not inflate bar accent evidence");
+
         // Validate common musical tempos across a broad operating range.
         const double referenceTempos[] = {60.0, 90.0, 120.0, 140.0, 160.0};
         for (const double referenceBpm : referenceTempos) {
