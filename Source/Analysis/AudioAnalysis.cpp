@@ -572,4 +572,92 @@ bool estimateBarGrid(const std::vector<OnsetEvent>& onsets,
     return true;
 }
 
+
+bool analyzePitchClassProfile(const MonoAnalysisBuffer& source,
+                              PitchClassProfile& destination,
+                              std::string& error) {
+    constexpr std::size_t windowSize = 4096;
+    constexpr std::size_t hopSize = 2048;
+    constexpr int firstMidiNote = 36;
+    constexpr int lastMidiNote = 84;
+    constexpr double pi = 3.14159265358979323846;
+
+    if (!std::isfinite(source.sampleRate) || source.sampleRate < 4000.0 ||
+        source.sampleRate > 768000.0 || source.samples.size() < windowSize) {
+        error = "Pitch-class analysis requires at least 4096 samples and a sample rate between 4000 and 768000 Hz.";
+        return false;
+    }
+
+    for (const float sample : source.samples) {
+        if (!std::isfinite(sample)) {
+            error = "Pitch-class analysis input contains a non-finite sample.";
+            return false;
+        }
+    }
+
+    const std::size_t frameCount = 1 + (source.samples.size() - windowSize) / hopSize;
+    std::array<double, 12> accumulatedEnergy{};
+    double totalEnergy = 0.0;
+
+    for (std::size_t frame = 0; frame < frameCount; ++frame) {
+        const std::size_t start = frame * hopSize;
+        double windowEnergy = 0.0;
+        for (std::size_t i = 0; i < windowSize; ++i) {
+            const double hann = 0.5 - 0.5 * std::cos(
+                2.0 * pi * static_cast<double>(i) / static_cast<double>(windowSize - 1));
+            const double sample = static_cast<double>(source.samples[start + i]) * hann;
+            windowEnergy += sample * sample;
+        }
+        if (windowEnergy <= 1.0e-18)
+            continue;
+
+        for (int midiNote = firstMidiNote; midiNote <= lastMidiNote; ++midiNote) {
+            const double frequency = 440.0 * std::pow(2.0, (midiNote - 69) / 12.0);
+            if (frequency >= source.sampleRate * 0.5)
+                continue;
+            const auto bin = static_cast<std::size_t>(std::llround(
+                frequency * static_cast<double>(windowSize) / source.sampleRate));
+            if (bin == 0 || bin >= windowSize / 2)
+                continue;
+
+            const double binFrequency = static_cast<double>(bin) * source.sampleRate /
+                                        static_cast<double>(windowSize);
+            const double coefficient = 2.0 * std::cos(
+                2.0 * pi * binFrequency / source.sampleRate);
+            double previous = 0.0;
+            double previous2 = 0.0;
+            for (std::size_t i = 0; i < windowSize; ++i) {
+                const double hann = 0.5 - 0.5 * std::cos(
+                    2.0 * pi * static_cast<double>(i) / static_cast<double>(windowSize - 1));
+                const double sample = static_cast<double>(source.samples[start + i]) * hann;
+                const double current = sample + coefficient * previous - previous2;
+                previous2 = previous;
+                previous = current;
+            }
+            const double power = std::max(0.0, previous * previous +
+                previous2 * previous2 - coefficient * previous * previous2);
+            accumulatedEnergy[static_cast<std::size_t>(midiNote % 12)] += power;
+        }
+        totalEnergy += windowEnergy;
+    }
+
+    double chromaTotal = 0.0;
+    for (const double energy : accumulatedEnergy)
+        chromaTotal += energy;
+    if (!std::isfinite(chromaTotal) || chromaTotal <= 1.0e-12 || totalEnergy <= 1.0e-12) {
+        error = "Pitch-class analysis found no usable tonal energy.";
+        return false;
+    }
+
+    PitchClassProfile candidate;
+    candidate.analyzedFrameCount = frameCount;
+    for (std::size_t pitchClass = 0; pitchClass < candidate.normalizedEnergy.size(); ++pitchClass)
+        candidate.normalizedEnergy[pitchClass] = static_cast<float>(
+            accumulatedEnergy[pitchClass] / chromaTotal);
+
+    destination = candidate;
+    error.clear();
+    return true;
+}
+
 } // namespace kubilay::analysis

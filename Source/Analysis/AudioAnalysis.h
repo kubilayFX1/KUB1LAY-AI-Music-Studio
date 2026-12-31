@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -99,5 +100,18 @@ bool estimateBarGrid(const std::vector<OnsetEvent>& onsets,
                      std::size_t beatsPerBar,
                      BarGrid& destination,
                      std::string& error);
+
+
+struct PitchClassProfile {
+    // C, C#, D, D#, E, F, F#, G, G#, A, A#, B; values sum to one.
+    std::array<float, 12> normalizedEnergy{};
+    std::size_t analyzedFrameCount = 0;
+};
+
+// Builds a fundamental-frequency chroma profile using windowed Goertzel
+// analysis over MIDI notes 36-84. This is tonal evidence, not a key decision.
+bool analyzePitchClassProfile(const MonoAnalysisBuffer& source,
+                              PitchClassProfile& destination,
+                              std::string& error);
 
 } // namespace kubilay::analysis

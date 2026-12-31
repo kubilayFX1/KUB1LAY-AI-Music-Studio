@@ -1690,6 +1690,59 @@ int main() {
               "invalid tempo range is rejected");
     }
 
+
+    std::cerr << "[diag] section: Chroma extraction should concentrate energy on the pitch classes present in a synthetic C-major phrase." << std::endl;
+    // Chroma extraction should concentrate energy on the pitch classes present
+    // in a deterministic C-major phrase, without claiming a key on its own.
+    {
+        using namespace kubilay::analysis;
+        MonoAnalysisBuffer tonalSource;
+        tonalSource.sampleRate = 8000.0;
+        const int notes[] = {60, 64, 67, 72};
+        constexpr double sampleRate = 8000.0;
+        constexpr std::size_t samplesPerNote = 8000;
+        for (const int note : notes) {
+            const double frequency = 440.0 * std::pow(2.0, (note - 69) / 12.0);
+            for (std::size_t i = 0; i < samplesPerNote; ++i) {
+                const double time = static_cast<double>(i) / sampleRate;
+                tonalSource.samples.push_back(static_cast<float>(
+                    0.7 * std::sin(2.0 * 3.141592653589793 * frequency * time)));
+            }
+        }
+        PitchClassProfile profile;
+        std::string chromaError;
+        check(analyzePitchClassProfile(tonalSource, profile, chromaError),
+              "pitch-class analyzer accepts a finite tonal reference");
+        double profileSum = 0.0;
+        for (const float value : profile.normalizedEnergy)
+            profileSum += value;
+        check(std::abs(profileSum - 1.0) < 0.0001 &&
+              profile.analyzedFrameCount > 0,
+              "pitch-class energies are normalized and report analyzed frame count");
+        check(profile.normalizedEnergy[0] > 0.20f &&
+              profile.normalizedEnergy[4] > 0.20f &&
+              profile.normalizedEnergy[7] > 0.20f,
+              "C, E and G pitch classes dominate the synthetic C-major phrase");
+
+        const auto previousProfile = profile.normalizedEnergy;
+        auto invalidTonalSource = tonalSource;
+        invalidTonalSource.samples[100] = std::numeric_limits<float>::quiet_NaN();
+        check(!analyzePitchClassProfile(invalidTonalSource, profile, chromaError) &&
+              profile.normalizedEnergy == previousProfile,
+              "non-finite tonal input is rejected without replacing the prior chroma profile");
+        MonoAnalysisBuffer silence;
+        silence.sampleRate = sampleRate;
+        silence.samples.assign(8192, 0.0f);
+        check(!analyzePitchClassProfile(silence, profile, chromaError) &&
+              profile.normalizedEnergy == previousProfile,
+              "silent audio is rejected without replacing the prior chroma profile");
+        MonoAnalysisBuffer tooShort;
+        tooShort.sampleRate = sampleRate;
+        tooShort.samples.assign(2048, 0.1f);
+        check(!analyzePitchClassProfile(tooShort, profile, chromaError),
+              "pitch-class analyzer rejects audio shorter than one analysis window");
+    }
+
     if (failures != 0) {
         std::cerr << failures << " project model test(s) failed.\n";
         return 1;
