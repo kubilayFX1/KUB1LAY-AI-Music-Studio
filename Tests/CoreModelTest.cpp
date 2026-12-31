@@ -2113,6 +2113,23 @@ int main() {
                   "adaptive bass window resolves neighboring low notes at 22.05 kHz");
         }
 
+        // 16 kHz audio must retain adjacent low-bass pitch resolution.
+        for (const int midiNote : {28, 29, 30}) {
+            MonoAnalysisBuffer compactRateBass;
+            compactRateBass.sampleRate = 16000.0;
+            compactRateBass.samples.resize(16000);
+            const double compactRateFrequency = 440.0 *
+                std::pow(2.0, (midiNote - 69) / 12.0);
+            for (std::size_t i = 0; i < compactRateBass.samples.size(); ++i) {
+                const double time = static_cast<double>(i) / compactRateBass.sampleRate;
+                compactRateBass.samples[i] = static_cast<float>(
+                    0.65 * std::sin(2.0 * 3.141592653589793 *
+                                   compactRateFrequency * time));
+            }
+            check(estimateBassPitch(compactRateBass, bass, bassError) &&
+                  bass.midiNote == midiNote,
+                  "adaptive bass window resolves neighboring low notes at 16 kHz");
+        }
         MonoAnalysisBuffer harmonicBass;
         harmonicBass.sampleRate = sampleRate;
         harmonicBass.samples.resize(16384);
