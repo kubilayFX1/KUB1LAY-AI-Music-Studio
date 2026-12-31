@@ -946,15 +946,27 @@ bool estimateChord(const PitchClassProfile& profile,
 bool estimateBassPitch(const MonoAnalysisBuffer& source,
                        BassPitchEstimate& destination,
                        std::string& error) {
-    constexpr std::size_t windowSize = 4096;
-    constexpr std::size_t hopSize = 2048;
+    constexpr std::size_t minimumWindowSize = 4096;
+    constexpr std::size_t maximumWindowSize = 32768;
     constexpr int firstMidiNote = 28;
     constexpr int lastMidiNote = 55;
     constexpr double pi = 3.14159265358979323846;
 
     if (!std::isfinite(source.sampleRate) || source.sampleRate < 4000.0 ||
-        source.sampleRate > 768000.0 || source.samples.size() < windowSize) {
-        error = "Bass-pitch analysis requires at least 4096 samples and a sample rate between 4000 and 768000 Hz.";
+        source.sampleRate > 768000.0) {
+        error = "Bass-pitch analysis requires a sample rate between 4000 and 768000 Hz.";
+        return false;
+    }
+
+    // Keep a sufficiently long time window for low-frequency discrimination
+    // as sample rates rise, while bounding the offline analysis cost.
+    const auto targetWindowSize = static_cast<std::size_t>(
+        std::llround(source.sampleRate * 0.5));
+    const std::size_t windowSize = std::clamp(
+        targetWindowSize, minimumWindowSize, maximumWindowSize);
+    const std::size_t hopSize = windowSize / 2;
+    if (source.samples.size() < windowSize) {
+        error = "Bass-pitch analysis input is shorter than its sample-rate-adaptive analysis window.";
         return false;
     }
     for (const float sample : source.samples) {
@@ -973,7 +985,7 @@ bool estimateBassPitch(const MonoAnalysisBuffer& source,
     std::array<std::size_t, noteCount> winningFrameCounts{};
     std::array<std::array<double, harmonicCount>, noteCount> coefficients{};
     std::array<std::array<bool, harmonicCount>, noteCount> validHarmonics{};
-    std::array<double, windowSize> windowedFrame{};
+    std::vector<double> windowedFrame(windowSize, 0.0);
 
     for (int midiNote = firstMidiNote; midiNote <= lastMidiNote; ++midiNote) {
         const auto noteIndex = static_cast<std::size_t>(midiNote - firstMidiNote);

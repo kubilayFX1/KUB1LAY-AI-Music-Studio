@@ -1982,6 +1982,25 @@ int main() {
         check(estimateBassPitch(highRateBass, bass, bassError) && bass.midiNote == 29,
               "bass estimator separates adjacent low notes at a 48 kHz sample rate");
 
+        // Higher sample rates need longer windows to preserve low-bass frequency
+        // resolution; verify neighboring notes across the lower register.
+        for (const int midiNote : {28, 29, 30}) {
+            MonoAnalysisBuffer adaptiveBass;
+            adaptiveBass.sampleRate = 48000.0;
+            adaptiveBass.samples.resize(48000);
+            const double adaptiveFrequency = 440.0 *
+                std::pow(2.0, (midiNote - 69) / 12.0);
+            for (std::size_t i = 0; i < adaptiveBass.samples.size(); ++i) {
+                const double time = static_cast<double>(i) / adaptiveBass.sampleRate;
+                adaptiveBass.samples[i] = static_cast<float>(
+                    0.65 * std::sin(2.0 * 3.141592653589793 *
+                                   adaptiveFrequency * time));
+            }
+            check(estimateBassPitch(adaptiveBass, bass, bassError) &&
+                  bass.midiNote == midiNote,
+                  "adaptive bass window resolves neighboring low notes at 48 kHz");
+        }
+
         MonoAnalysisBuffer harmonicBass;
         harmonicBass.sampleRate = sampleRate;
         harmonicBass.samples.resize(16384);
