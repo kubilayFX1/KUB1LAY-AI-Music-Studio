@@ -1320,6 +1320,7 @@ int main() {
               "bar-grid estimator locates repeated downbeat accents in 4/4");
 
         // Validate common triple, compound-duple, and odd-meter groupings.
+        std::cerr << "[diag] entering meter fixtures\n";
         const std::size_t meterFixtures[] = {3, 5, 6};
         for (const std::size_t meter : meterFixtures) {
             BeatGrid meterGrid;
@@ -1337,14 +1338,17 @@ int main() {
                 meterAccents.push_back(accent);
             }
             BarGrid meterBars;
+            std::cerr << "[diag] before meter=" << meter << "\n";
             const bool meterEstimated = estimateBarGrid(
                 meterAccents, meterGrid, meter, meterBars, tempoError);
+            std::cerr << "[diag] after meter=" << meter << " estimated=" << meterEstimated << " bars=" << meterBars.barStartTimesSeconds.size() << "\n";
             check(meterEstimated && meterBars.beatsPerBar == meter &&
                   meterBars.downbeatBeatIndex == 0 &&
                   meterBars.barStartTimesSeconds.size() == 48 / meter,
                   "bar-grid estimator preserves the repeated downbeat in a supported meter");
         }
 
+        std::cerr << "[diag] meter fixtures complete\n";
         // Downbeat contrast cannot make the bar grid more certain than its
         // underlying beat grid.
         auto uncertainBeatGrid = syntheticBeatGrid;
