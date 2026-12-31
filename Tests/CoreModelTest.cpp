@@ -2014,6 +2014,18 @@ int main() {
         }
         check(estimateBassPitch(harmonicBass, bass, bassError) && bass.midiNote == 36,
               "bass estimator recovers a fundamental when its second harmonic is stronger");
+
+        MonoAnalysisBuffer octaveBass;
+        octaveBass.sampleRate = sampleRate;
+        octaveBass.samples.resize(16384);
+        const double octaveFrequency = 440.0 * std::pow(2.0, (48 - 69) / 12.0);
+        for (std::size_t i = 0; i < octaveBass.samples.size(); ++i) {
+            const double time = static_cast<double>(i) / sampleRate;
+            octaveBass.samples[i] = static_cast<float>(
+                0.85 * std::sin(2.0 * 3.141592653589793 * octaveFrequency * time));
+        }
+        check(estimateBassPitch(octaveBass, bass, bassError) && bass.midiNote == 48,
+              "bass estimator does not mistake a strong note for its sub-octave harmonic");
     }
 
     if (failures != 0) {
