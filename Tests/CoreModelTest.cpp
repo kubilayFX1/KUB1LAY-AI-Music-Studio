@@ -1319,6 +1319,32 @@ int main() {
               bars.barStartTimesSeconds.size() == 8 && bars.confidence > 0.70f,
               "bar-grid estimator locates repeated downbeat accents in 4/4");
 
+        // Validate common triple, compound-duple, and odd-meter groupings.
+        const std::size_t meterFixtures[] = {3, 5, 6};
+        for (const std::size_t meter : meterFixtures) {
+            BeatGrid meterGrid;
+            meterGrid.bpm = 120.0;
+            meterGrid.phaseSeconds = 0.1;
+            meterGrid.confidence = 0.9f;
+            std::vector<OnsetEvent> meterAccents;
+            for (std::size_t beat = 0; beat < 48; ++beat) {
+                const double beatTime = 0.1 + static_cast<double>(beat) * 0.5;
+                meterGrid.beatTimesSeconds.push_back(beatTime);
+                OnsetEvent accent;
+                accent.frameIndex = beat;
+                accent.timeSeconds = beatTime;
+                accent.strength = (beat % meter == 0) ? 2.0f : 0.35f;
+                meterAccents.push_back(accent);
+            }
+            BarGrid meterBars;
+            const bool meterEstimated = estimateBarGrid(
+                meterAccents, meterGrid, meter, meterBars, tempoError);
+            check(meterEstimated && meterBars.beatsPerBar == meter &&
+                  meterBars.downbeatBeatIndex == 0 &&
+                  meterBars.barStartTimesSeconds.size() == 48 / meter,
+                  "bar-grid estimator preserves the repeated downbeat in a supported meter");
+        }
+
         // Downbeat contrast cannot make the bar grid more certain than its
         // underlying beat grid.
         auto uncertainBeatGrid = syntheticBeatGrid;

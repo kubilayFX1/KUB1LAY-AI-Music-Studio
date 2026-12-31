@@ -92,7 +92,8 @@ struct BarGrid {
     std::vector<double> barStartTimesSeconds;
 };
 
-// Estimates the metrical downbeat phase from onset accents on an existing beat grid.
+// Estimates the metrical downbeat phase for a caller-supplied meter (2-12 beats per bar)
+// from onset accents on an existing beat grid; supports simple and compound groupings.
 bool estimateBarGrid(const std::vector<OnsetEvent>& onsets,
                      const BeatGrid& beatGrid,
                      std::size_t beatsPerBar,
