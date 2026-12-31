@@ -1969,6 +1969,18 @@ int main() {
         check(estimateBassPitch(quietBass, bass, bassError) && bass.midiNote == 43 &&
               bass.stableFrameRatio > 0.95f,
               "bass pitch estimation remains stable at lower input amplitude");
+
+        MonoAnalysisBuffer highRateBass;
+        highRateBass.sampleRate = 48000.0;
+        highRateBass.samples.resize(16384);
+        const double lowNoteFrequency = 440.0 * std::pow(2.0, (29 - 69) / 12.0);
+        for (std::size_t i = 0; i < highRateBass.samples.size(); ++i) {
+            const double time = static_cast<double>(i) / highRateBass.sampleRate;
+            highRateBass.samples[i] = static_cast<float>(
+                0.6 * std::sin(2.0 * 3.141592653589793 * lowNoteFrequency * time));
+        }
+        check(estimateBassPitch(highRateBass, bass, bassError) && bass.midiNote == 29,
+              "bass estimator separates adjacent low notes at a 48 kHz sample rate");
     }
 
     if (failures != 0) {

@@ -976,14 +976,12 @@ bool estimateBassPitch(const MonoAnalysisBuffer& source,
         const double frequency = 440.0 * std::pow(2.0, (midiNote - 69) / 12.0);
         if (frequency >= source.sampleRate * 0.5)
             continue;
-        const auto bin = static_cast<std::size_t>(std::llround(
-            frequency * static_cast<double>(windowSize) / source.sampleRate));
-        if (bin == 0 || bin >= windowSize / 2)
+        if (frequency <= 0.0)
             continue;
-        const double binFrequency = static_cast<double>(bin) * source.sampleRate /
-                                    static_cast<double>(windowSize);
+        // Evaluate the exact equal-tempered candidate frequency instead of
+        // snapping to the nearest FFT bin, which can merge low bass notes.
         goertzelCoefficients[noteIndex] = 2.0 * std::cos(
-            2.0 * pi * binFrequency / source.sampleRate);
+            2.0 * pi * frequency / source.sampleRate);
         validCandidates[noteIndex] = true;
     }
     double totalWindowEnergy = 0.0;
