@@ -1956,6 +1956,19 @@ int main() {
         check(estimateBassPitch(changingBass, bass, bassError) &&
               bass.stableFrameRatio < 0.75f && bass.confidence < 0.75f,
               "bass confidence is reduced when the strongest note changes across frames");
+
+        MonoAnalysisBuffer quietBass;
+        quietBass.sampleRate = sampleRate;
+        quietBass.samples.resize(16384);
+        const double quietFrequency = 440.0 * std::pow(2.0, (43 - 69) / 12.0);
+        for (std::size_t i = 0; i < quietBass.samples.size(); ++i) {
+            const double time = static_cast<double>(i) / sampleRate;
+            quietBass.samples[i] = static_cast<float>(
+                0.08 * std::sin(2.0 * 3.141592653589793 * quietFrequency * time));
+        }
+        check(estimateBassPitch(quietBass, bass, bassError) && bass.midiNote == 43 &&
+              bass.stableFrameRatio > 0.95f,
+              "bass pitch estimation remains stable at lower input amplitude");
     }
 
     if (failures != 0) {

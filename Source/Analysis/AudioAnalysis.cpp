@@ -965,49 +965,56 @@ bool estimateBassPitch(const MonoAnalysisBuffer& source,
     }
 
     const std::size_t frameCount = 1 + (source.samples.size() - windowSize) / hopSize;
-    std::array<double, lastMidiNote - firstMidiNote + 1> noteEnergy{};
-    std::array<std::size_t, lastMidiNote - firstMidiNote + 1> winningFrameCounts{};
+    constexpr std::size_t noteCount = lastMidiNote - firstMidiNote + 1;
+    std::array<double, noteCount> noteEnergy{};
+    std::array<std::size_t, noteCount> winningFrameCounts{};
+    std::array<double, noteCount> goertzelCoefficients{};
+    std::array<bool, noteCount> validCandidates{};
+    std::array<double, windowSize> windowedFrame{};
+    for (int midiNote = firstMidiNote; midiNote <= lastMidiNote; ++midiNote) {
+        const auto noteIndex = static_cast<std::size_t>(midiNote - firstMidiNote);
+        const double frequency = 440.0 * std::pow(2.0, (midiNote - 69) / 12.0);
+        if (frequency >= source.sampleRate * 0.5)
+            continue;
+        const auto bin = static_cast<std::size_t>(std::llround(
+            frequency * static_cast<double>(windowSize) / source.sampleRate));
+        if (bin == 0 || bin >= windowSize / 2)
+            continue;
+        const double binFrequency = static_cast<double>(bin) * source.sampleRate /
+                                    static_cast<double>(windowSize);
+        goertzelCoefficients[noteIndex] = 2.0 * std::cos(
+            2.0 * pi * binFrequency / source.sampleRate);
+        validCandidates[noteIndex] = true;
+    }
     double totalWindowEnergy = 0.0;
 
     for (std::size_t frame = 0; frame < frameCount; ++frame) {
-        std::array<double, lastMidiNote - firstMidiNote + 1> frameNoteEnergy{};
+        std::array<double, noteCount> frameNoteEnergy{};
         const std::size_t start = frame * hopSize;
         double windowEnergy = 0.0;
         for (std::size_t i = 0; i < windowSize; ++i) {
             const double hann = 0.5 - 0.5 * std::cos(
                 2.0 * pi * static_cast<double>(i) / static_cast<double>(windowSize - 1));
             const double sample = static_cast<double>(source.samples[start + i]) * hann;
+            windowedFrame[i] = sample;
             windowEnergy += sample * sample;
         }
         if (windowEnergy <= 1.0e-18)
             continue;
 
-        for (int midiNote = firstMidiNote; midiNote <= lastMidiNote; ++midiNote) {
-            const double frequency = 440.0 * std::pow(2.0, (midiNote - 69) / 12.0);
-            if (frequency >= source.sampleRate * 0.5)
+        for (std::size_t noteIndex = 0; noteIndex < noteCount; ++noteIndex) {
+            if (!validCandidates[noteIndex])
                 continue;
-            const auto bin = static_cast<std::size_t>(std::llround(
-                frequency * static_cast<double>(windowSize) / source.sampleRate));
-            if (bin == 0 || bin >= windowSize / 2)
-                continue;
-
-            const double binFrequency = static_cast<double>(bin) * source.sampleRate /
-                                        static_cast<double>(windowSize);
-            const double coefficient = 2.0 * std::cos(
-                2.0 * pi * binFrequency / source.sampleRate);
+            const double coefficient = goertzelCoefficients[noteIndex];
             double previous = 0.0;
             double previous2 = 0.0;
             for (std::size_t i = 0; i < windowSize; ++i) {
-                const double hann = 0.5 - 0.5 * std::cos(
-                    2.0 * pi * static_cast<double>(i) / static_cast<double>(windowSize - 1));
-                const double sample = static_cast<double>(source.samples[start + i]) * hann;
-                const double current = sample + coefficient * previous - previous2;
+                const double current = windowedFrame[i] + coefficient * previous - previous2;
                 previous2 = previous;
                 previous = current;
             }
             const double power = std::max(0.0, previous * previous +
                 previous2 * previous2 - coefficient * previous * previous2);
-            const auto noteIndex = static_cast<std::size_t>(midiNote - firstMidiNote);
             frameNoteEnergy[noteIndex] = power;
             noteEnergy[noteIndex] += power;
         }
