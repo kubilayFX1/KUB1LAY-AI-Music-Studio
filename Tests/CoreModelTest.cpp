@@ -766,8 +766,10 @@ int main() {
                                         .getChildFile("kub1lay_project_asset_test");
     const auto relocatedProjectFolder = juce::File::getSpecialLocation(juce::File::tempDirectory)
                                             .getChildFile("kub1lay_project_asset_relocated");
+    std::cerr << "[diag] audio-only: before temporary project cleanup" << std::endl;
     assetProjectFolder.deleteRecursively();
     relocatedProjectFolder.deleteRecursively();
+    std::cerr << "[diag] audio-only: temporary project cleanup complete" << std::endl;
     auto assetProject = project;
     std::string persistedAssetId;
     check(kubilay::audio::importAudioReferenceIntoProject(
@@ -876,31 +878,48 @@ int main() {
     // Use an audio-only project so existing MIDI tracks cannot contaminate
     // assertions about the reference clip's start position, pan, or mute state.
     if (audioTrack != assetProject.tracks.end() && !audioTrack->clips.empty()) {
+        std::cerr << "[diag] audio-only: entered block" << std::endl;
         auto audioOnlyProject = assetProject;
+        std::cerr << "[diag] audio-only: copied project" << std::endl;
         audioOnlyProject.tracks.clear();
         audioOnlyProject.tracks.push_back(*audioTrack);
+        std::cerr << "[diag] audio-only: isolated track copied" << std::endl;
         auto& isolatedAudioTrack = audioOnlyProject.tracks.front();
         isolatedAudioTrack.clips[0].startTick = 160; // 100 ms at 100 BPM and 960 PPQ.
         isolatedAudioTrack.pan = -1.0f;
         isolatedAudioTrack.muted = false;
         juce::AudioBuffer<float> referenceRender;
-        check(kubilay::audio::renderProject(audioOnlyProject, 8000.0, assetProjectFolder,
-                                            referenceRender, importError),
+        std::cerr << "[diag] audio-only: before reference render" << std::endl;
+        const bool referenceRendered = kubilay::audio::renderProject(
+            audioOnlyProject, 8000.0, assetProjectFolder, referenceRender, importError);
+        std::cerr << "[diag] audio-only: after reference render success=" << referenceRendered
+                  << " samples=" << referenceRender.getNumSamples()
+                  << " channels=" << referenceRender.getNumChannels() << std::endl;
+        check(referenceRendered,
               "offline renderer includes imported Arrangement audio assets");
         check(referenceRender.getNumSamples() >= 1600,
               "offline render duration includes the positioned audio clip");
+        std::cerr << "[diag] audio-only: before positioned/pan magnitude checks" << std::endl;
         check(referenceRender.getMagnitude(0, 800, 800) > 0.01f &&
               referenceRender.getMagnitude(1, 800, 800) == 0.0f,
               "audio clip respects its timeline start and track pan during rendering");
+        std::cerr << "[diag] audio-only: after positioned/pan magnitude checks" << std::endl;
         check(referenceRender.getMagnitude(0, 0, 700) == 0.0f,
               "audio clip does not render before its Arrangement start");
+        std::cerr << "[diag] audio-only: after pre-roll magnitude check" << std::endl;
         isolatedAudioTrack.muted = true;
         juce::AudioBuffer<float> mutedReferenceRender;
-        check(kubilay::audio::renderProject(audioOnlyProject, 8000.0, assetProjectFolder,
-                                            mutedReferenceRender, importError) &&
+        std::cerr << "[diag] audio-only: before muted render" << std::endl;
+        const bool mutedRendered = kubilay::audio::renderProject(
+            audioOnlyProject, 8000.0, assetProjectFolder, mutedReferenceRender, importError);
+        std::cerr << "[diag] audio-only: after muted render success=" << mutedRendered
+                  << " samples=" << mutedReferenceRender.getNumSamples()
+                  << " channels=" << mutedReferenceRender.getNumChannels() << std::endl;
+        check(mutedRendered &&
               mutedReferenceRender.getMagnitude(0, mutedReferenceRender.getNumSamples()) == 0.0f &&
               mutedReferenceRender.getMagnitude(1, mutedReferenceRender.getNumSamples()) == 0.0f,
               "muted audio track is excluded from the offline mix");
+        std::cerr << "[diag] audio-only: muted render assertions complete" << std::endl;
     }
     assetProjectFolder.deleteRecursively();
     relocatedProjectFolder.deleteRecursively();
