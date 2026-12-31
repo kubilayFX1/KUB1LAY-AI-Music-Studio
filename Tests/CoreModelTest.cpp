@@ -1970,6 +1970,25 @@ int main() {
               bass.stableFrameRatio > 0.95f,
               "bass pitch estimation remains stable at lower input amplitude");
 
+        MonoAnalysisBuffer dcOnlyBass;
+        dcOnlyBass.sampleRate = sampleRate;
+        dcOnlyBass.samples.assign(16384, 0.35f);
+        check(!estimateBassPitch(dcOnlyBass, bass, bassError),
+              "bass estimator rejects a DC offset instead of reporting a false low note");
+
+        MonoAnalysisBuffer dcOffsetBass;
+        dcOffsetBass.sampleRate = sampleRate;
+        dcOffsetBass.samples.resize(16384);
+        const double dcOffsetFrequency = 440.0 * std::pow(2.0, (40 - 69) / 12.0);
+        for (std::size_t i = 0; i < dcOffsetBass.samples.size(); ++i) {
+            const double time = static_cast<double>(i) / sampleRate;
+            dcOffsetBass.samples[i] = static_cast<float>(
+                0.35 + 0.55 * std::sin(2.0 * 3.141592653589793 *
+                                       dcOffsetFrequency * time));
+        }
+        check(estimateBassPitch(dcOffsetBass, bass, bassError) && bass.midiNote == 40,
+              "bass estimator preserves a real bass fundamental over a DC offset");
+
         MonoAnalysisBuffer noisyBass;
         noisyBass.sampleRate = sampleRate;
         noisyBass.samples.resize(16384);

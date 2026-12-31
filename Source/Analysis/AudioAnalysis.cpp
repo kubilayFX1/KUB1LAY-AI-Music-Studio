@@ -1009,10 +1009,15 @@ bool estimateBassPitch(const MonoAnalysisBuffer& source,
         std::array<double, noteCount> frameNoteEnergy{};
         const std::size_t start = frame * hopSize;
         double windowEnergy = 0.0;
+        double frameMean = 0.0;
+        for (std::size_t i = 0; i < windowSize; ++i)
+            frameMean += static_cast<double>(source.samples[start + i]);
+        frameMean /= static_cast<double>(windowSize);
         for (std::size_t i = 0; i < windowSize; ++i) {
             const double hann = 0.5 - 0.5 * std::cos(
                 2.0 * pi * static_cast<double>(i) / static_cast<double>(windowSize - 1));
-            const double sample = static_cast<double>(source.samples[start + i]) * hann;
+            const double sample = (static_cast<double>(source.samples[start + i]) -
+                                   frameMean) * hann;
             windowedFrame[i] = sample;
             windowEnergy += sample * sample;
         }
