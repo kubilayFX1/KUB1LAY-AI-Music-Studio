@@ -152,4 +152,27 @@ bool estimateDiatonicScale(const PitchClassProfile& profile,
                            ScaleEstimate& destination,
                            std::string& error);
 
+
+enum class ChordQuality {
+    Major = 0,
+    Minor,
+    Diminished,
+    Augmented,
+    Suspended2,
+    Suspended4
+};
+
+struct ChordEstimate {
+    // C=0, C#=1, ... B=11.
+    std::size_t rootPitchClass = 0;
+    ChordQuality quality = ChordQuality::Major;
+    float confidence = 0.0f;
+    float runnerUpMargin = 0.0f;
+};
+
+// Estimates a single triad-like chord from normalized chroma evidence.
+bool estimateChord(const PitchClassProfile& profile,
+                   ChordEstimate& destination,
+                   std::string& error);
+
 } // namespace kubilay::analysis

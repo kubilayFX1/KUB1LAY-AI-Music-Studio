@@ -849,4 +849,92 @@ bool estimateDiatonicScale(const PitchClassProfile& profile,
     return true;
 }
 
+
+bool estimateChord(const PitchClassProfile& profile,
+                   ChordEstimate& destination,
+                   std::string& error) {
+    constexpr std::array<std::array<std::size_t, 3>, 6> intervals = {{
+        {{0, 4, 7}},  // Major
+        {{0, 3, 7}},  // Minor
+        {{0, 3, 6}},  // Diminished
+        {{0, 4, 8}},  // Augmented
+        {{0, 2, 7}},  // Suspended second
+        {{0, 5, 7}}   // Suspended fourth
+    }};
+
+    double mean = 0.0;
+    for (const float value : profile.normalizedEnergy) {
+        if (!std::isfinite(value) || value < 0.0f) {
+            error = "Chord estimation requires finite, non-negative chroma energies.";
+            return false;
+        }
+        mean += value;
+    }
+    mean /= 12.0;
+    if (mean <= 1.0e-12 || profile.analyzedFrameCount == 0) {
+        error = "Chord estimation requires a non-empty chroma profile.";
+        return false;
+    }
+
+    std::array<double, 12> centered{};
+    double profileVariance = 0.0;
+    for (std::size_t pitch = 0; pitch < 12; ++pitch) {
+        centered[pitch] = static_cast<double>(profile.normalizedEnergy[pitch]) - mean;
+        profileVariance += centered[pitch] * centered[pitch];
+    }
+    if (profileVariance <= 1.0e-18) {
+        error = "Chord estimation cannot distinguish a uniform pitch-class profile.";
+        return false;
+    }
+
+    struct Candidate {
+        std::size_t root = 0;
+        ChordQuality quality = ChordQuality::Major;
+        double correlation = -2.0;
+    };
+    Candidate best;
+    double secondBest = -2.0;
+    const double profileNorm = std::sqrt(profileVariance);
+
+    for (std::size_t root = 0; root < 12; ++root) {
+        for (std::size_t quality = 0; quality < intervals.size(); ++quality) {
+            std::array<double, 12> chordTemplate{};
+            for (const auto interval : intervals[quality])
+                chordTemplate[(root + interval) % 12] = 1.0;
+
+            double templateMean = 0.0;
+            for (const double value : chordTemplate)
+                templateMean += value;
+            templateMean /= 12.0;
+
+            double covariance = 0.0;
+            double templateVariance = 0.0;
+            for (std::size_t pitch = 0; pitch < 12; ++pitch) {
+                const double centeredTemplate = chordTemplate[pitch] - templateMean;
+                covariance += centered[pitch] * centeredTemplate;
+                templateVariance += centeredTemplate * centeredTemplate;
+            }
+            const double correlation = covariance /
+                (profileNorm * std::sqrt(templateVariance));
+            if (correlation > best.correlation) {
+                secondBest = best.correlation;
+                best = Candidate{root, static_cast<ChordQuality>(quality), correlation};
+            } else if (correlation > secondBest) {
+                secondBest = correlation;
+            }
+        }
+    }
+
+    ChordEstimate candidate;
+    candidate.rootPitchClass = best.root;
+    candidate.quality = best.quality;
+    candidate.confidence = static_cast<float>(
+        std::clamp((best.correlation + 1.0) * 0.5, 0.0, 1.0));
+    candidate.runnerUpMargin = static_cast<float>(
+        std::clamp(best.correlation - secondBest, 0.0, 1.0));
+    destination = candidate;
+    error.clear();
+    return true;
+}
+
 } // namespace kubilay::analysis

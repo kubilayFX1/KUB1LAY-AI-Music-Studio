@@ -1849,6 +1849,53 @@ int main() {
               "non-finite chroma is rejected by scale estimation");
     }
 
+
+    std::cerr << "[diag] section: Chord estimation distinguishes six chord qualities across all twelve roots." << std::endl;
+    {
+        using namespace kubilay::analysis;
+        constexpr std::array<std::array<std::size_t, 3>, 6> chordIntervals = {{
+            {{0, 4, 7}}, {{0, 3, 7}}, {{0, 3, 6}},
+            {{0, 4, 8}}, {{0, 2, 7}}, {{0, 5, 7}}
+        }};
+        ChordEstimate chord;
+        std::string chordError;
+        for (std::size_t quality = 0; quality < chordIntervals.size(); ++quality) {
+            for (std::size_t root = 0; root < 12; ++root) {
+                PitchClassProfile fixture;
+                fixture.analyzedFrameCount = 48;
+                constexpr std::array<float, 3> toneEnergy = {{0.50f, 0.30f, 0.20f}};
+                for (std::size_t tone = 0; tone < 3; ++tone)
+                    fixture.normalizedEnergy[(root + chordIntervals[quality][tone]) % 12] =
+                        toneEnergy[tone];
+                const float total = 1.0f;
+                for (auto& value : fixture.normalizedEnergy)
+                    value /= total;
+
+                check(estimateChord(fixture, chord, chordError) &&
+                      chord.rootPitchClass == root &&
+                      static_cast<std::size_t>(chord.quality) == quality,
+                      "chord estimator identifies each synthetic root and quality");
+            }
+        }
+
+        PitchClassProfile uniformChordProfile;
+        uniformChordProfile.analyzedFrameCount = 32;
+        uniformChordProfile.normalizedEnergy.fill(1.0f / 12.0f);
+        const auto previousChordRoot = chord.rootPitchClass;
+        check(!estimateChord(uniformChordProfile, chord, chordError) &&
+              chord.rootPitchClass == previousChordRoot,
+              "uniform chroma is rejected without replacing the prior chord estimate");
+
+        PitchClassProfile emptyChordProfile;
+        check(!estimateChord(emptyChordProfile, chord, chordError),
+              "empty chroma profiles are rejected by chord estimation");
+
+        auto invalidChordProfile = uniformChordProfile;
+        invalidChordProfile.normalizedEnergy[4] = std::numeric_limits<float>::quiet_NaN();
+        check(!estimateChord(invalidChordProfile, chord, chordError),
+              "non-finite chroma is rejected by chord estimation");
+    }
+
     if (failures != 0) {
         std::cerr << failures << " project model test(s) failed.\n";
         return 1;
