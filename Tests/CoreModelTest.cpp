@@ -780,7 +780,7 @@ int main() {
     check(kubilay::audio::addAudioReferenceClipToProject(
               assetProject, persistedAssetId, "test-kick", 0.1, importError),
           "persisted reference is added to the Arrangement");
-    const auto audioTrack = std::find_if(assetProject.tracks.begin(), assetProject.tracks.end(),
+    auto audioTrack = std::find_if(assetProject.tracks.begin(), assetProject.tracks.end(),
         [](const Track& item) { return item.type == TrackType::Audio; });
     check(audioTrack != assetProject.tracks.end() && audioTrack->clips.size() == 1,
           "Arrangement creates one dedicated audio track and clip");
@@ -792,6 +792,11 @@ int main() {
     check(kubilay::audio::addAudioReferenceClipToProject(
               assetProject, persistedAssetId, "test-kick", 0.1, importError),
           "re-adding the same audio asset to Arrangement succeeds");
+    // Adding an Arrangement track can reallocate the tracks vector. Refresh
+    // the iterator before using it again below; retaining the earlier iterator
+    // would leave a dangling reference and cause intermittent access violations.
+    audioTrack = std::find_if(assetProject.tracks.begin(), assetProject.tracks.end(),
+        [](const Track& item) { return item.type == TrackType::Audio; });
     const auto deduplicatedAudioTrack = std::find_if(assetProject.tracks.begin(), assetProject.tracks.end(),
         [](const Track& item) { return item.type == TrackType::Audio; });
     check(deduplicatedAudioTrack != assetProject.tracks.end() &&
