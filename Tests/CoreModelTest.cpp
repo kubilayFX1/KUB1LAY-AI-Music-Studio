@@ -2015,6 +2015,22 @@ int main() {
         check(estimateBassPitch(harmonicBass, bass, bassError) && bass.midiNote == 36,
               "bass estimator recovers a fundamental when its second harmonic is stronger");
 
+        MonoAnalysisBuffer missingFundamentalBass;
+        missingFundamentalBass.sampleRate = sampleRate;
+        missingFundamentalBass.samples.resize(16384);
+        const double missingFundamental = 440.0 * std::pow(2.0, (36 - 69) / 12.0);
+        for (std::size_t i = 0; i < missingFundamentalBass.samples.size(); ++i) {
+            const double time = static_cast<double>(i) / sampleRate;
+            missingFundamentalBass.samples[i] = static_cast<float>(
+                0.70 * std::sin(2.0 * 3.141592653589793 *
+                               missingFundamental * 2.0 * time) +
+                0.70 * std::sin(2.0 * 3.141592653589793 *
+                               missingFundamental * 3.0 * time));
+        }
+        check(estimateBassPitch(missingFundamentalBass, bass, bassError) &&
+              bass.midiNote == 36,
+              "bass estimator reconstructs a missing fundamental from upper harmonics");
+
         MonoAnalysisBuffer octaveBass;
         octaveBass.sampleRate = sampleRate;
         octaveBass.samples.resize(16384);
