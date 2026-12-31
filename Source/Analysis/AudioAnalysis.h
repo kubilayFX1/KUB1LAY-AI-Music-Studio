@@ -181,6 +181,8 @@ struct BassPitchEstimate {
     int midiNote = 0;
     double frequencyHz = 0.0;
     float confidence = 0.0f;
+    // Fraction of analyzed frames whose strongest bass candidate matches midiNote.
+    float stableFrameRatio = 0.0f;
     std::size_t analyzedFrameCount = 0;
 };
 

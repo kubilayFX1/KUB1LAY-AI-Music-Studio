@@ -1916,6 +1916,7 @@ int main() {
             check(estimateBassPitch(bassSource, bass, bassError) &&
                   bass.midiNote == midiNote &&
                   std::abs(bass.frequencyHz - frequency) < 0.001 &&
+                  bass.stableFrameRatio > 0.95f && bass.confidence > 0.9f &&
                   bass.analyzedFrameCount > 0,
                   "bass estimator identifies a synthetic low-register MIDI fundamental");
         }
@@ -1939,6 +1940,22 @@ int main() {
         shortBass.samples.assign(2048, 0.1f);
         check(!estimateBassPitch(shortBass, bass, bassError),
               "bass estimator rejects audio shorter than one analysis window");
+
+        MonoAnalysisBuffer changingBass;
+        changingBass.sampleRate = sampleRate;
+        changingBass.samples.resize(32768);
+        const double lowFrequency = 440.0 * std::pow(2.0, (36 - 69) / 12.0);
+        const double highFrequency = 440.0 * std::pow(2.0, (48 - 69) / 12.0);
+        for (std::size_t i = 0; i < changingBass.samples.size(); ++i) {
+            const double frequency = i < changingBass.samples.size() / 2
+                ? lowFrequency : highFrequency;
+            changingBass.samples[i] = static_cast<float>(
+                0.7 * std::sin(2.0 * 3.141592653589793 * frequency *
+                               static_cast<double>(i) / sampleRate));
+        }
+        check(estimateBassPitch(changingBass, bass, bassError) &&
+              bass.stableFrameRatio < 0.75f && bass.confidence < 0.75f,
+              "bass confidence is reduced when the strongest note changes across frames");
     }
 
     if (failures != 0) {

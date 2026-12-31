@@ -966,9 +966,11 @@ bool estimateBassPitch(const MonoAnalysisBuffer& source,
 
     const std::size_t frameCount = 1 + (source.samples.size() - windowSize) / hopSize;
     std::array<double, lastMidiNote - firstMidiNote + 1> noteEnergy{};
+    std::array<std::size_t, lastMidiNote - firstMidiNote + 1> winningFrameCounts{};
     double totalWindowEnergy = 0.0;
 
     for (std::size_t frame = 0; frame < frameCount; ++frame) {
+        std::array<double, lastMidiNote - firstMidiNote + 1> frameNoteEnergy{};
         const std::size_t start = frame * hopSize;
         double windowEnergy = 0.0;
         for (std::size_t i = 0; i < windowSize; ++i) {
@@ -1005,8 +1007,15 @@ bool estimateBassPitch(const MonoAnalysisBuffer& source,
             }
             const double power = std::max(0.0, previous * previous +
                 previous2 * previous2 - coefficient * previous * previous2);
-            noteEnergy[static_cast<std::size_t>(midiNote - firstMidiNote)] += power;
+            const auto noteIndex = static_cast<std::size_t>(midiNote - firstMidiNote);
+            frameNoteEnergy[noteIndex] = power;
+            noteEnergy[noteIndex] += power;
         }
+        const auto frameWinner = static_cast<std::size_t>(
+            std::distance(frameNoteEnergy.begin(),
+                std::max_element(frameNoteEnergy.begin(), frameNoteEnergy.end())));
+        if (frameNoteEnergy[frameWinner] > 1.0e-12)
+            ++winningFrameCounts[frameWinner];
         totalWindowEnergy += windowEnergy;
     }
 
@@ -1031,8 +1040,11 @@ bool estimateBassPitch(const MonoAnalysisBuffer& source,
     BassPitchEstimate candidate;
     candidate.midiNote = firstMidiNote + static_cast<int>(bestIndex);
     candidate.frequencyHz = 440.0 * std::pow(2.0, (candidate.midiNote - 69) / 12.0);
-    candidate.confidence = static_cast<float>(
+    candidate.stableFrameRatio = static_cast<float>(winningFrameCounts[bestIndex]) /
+                                 static_cast<float>(frameCount);
+    const float energySeparation = static_cast<float>(
         std::clamp((bestEnergy - secondEnergy) / bestEnergy, 0.0, 1.0));
+    candidate.confidence = energySeparation * candidate.stableFrameRatio;
     candidate.analyzedFrameCount = frameCount;
     destination = candidate;
     error.clear();
