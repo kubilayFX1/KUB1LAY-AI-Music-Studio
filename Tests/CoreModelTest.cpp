@@ -1970,6 +1970,20 @@ int main() {
               bass.stableFrameRatio > 0.95f,
               "bass pitch estimation remains stable at lower input amplitude");
 
+        MonoAnalysisBuffer noisyBass;
+        noisyBass.sampleRate = sampleRate;
+        noisyBass.samples.resize(16384);
+        const double noisyFrequency = 440.0 * std::pow(2.0, (40 - 69) / 12.0);
+        for (std::size_t i = 0; i < noisyBass.samples.size(); ++i) {
+            const double time = static_cast<double>(i) / sampleRate;
+            noisyBass.samples[i] = static_cast<float>(
+                0.55 * std::sin(2.0 * 3.141592653589793 * noisyFrequency * time) +
+                0.10 * std::sin(2.0 * 3.141592653589793 * 137.0 * time) +
+                0.06 * std::sin(2.0 * 3.141592653589793 * 311.0 * time));
+        }
+        check(estimateBassPitch(noisyBass, bass, bassError) && bass.midiNote == 40,
+              "bass estimator preserves the fundamental in the presence of moderate inharmonic interference");
+
         MonoAnalysisBuffer highRateBass;
         highRateBass.sampleRate = 48000.0;
         highRateBass.samples.resize(16384);
