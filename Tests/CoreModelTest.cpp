@@ -1795,6 +1795,60 @@ int main() {
               "empty chroma profiles are rejected");
     }
 
+    std::cerr << "[diag] section: Diatonic scale estimation should distinguish all seven modes across all tonic notes." << std::endl;
+    {
+        using namespace kubilay::analysis;
+        constexpr std::array<std::array<std::size_t, 7>, 7> intervals = {{
+            {{0, 2, 4, 5, 7, 9, 11}}, {{0, 2, 3, 5, 7, 9, 10}},
+            {{0, 1, 3, 5, 7, 8, 10}}, {{0, 2, 4, 6, 7, 9, 11}},
+            {{0, 2, 4, 5, 7, 9, 10}}, {{0, 2, 3, 5, 7, 8, 10}},
+            {{0, 1, 3, 5, 6, 8, 10}}
+        }};
+        constexpr std::array<std::array<float, 7>, 7> degreeEnergy = {{
+            {{0.24f, 0.07f, 0.13f, 0.08f, 0.20f, 0.12f, 0.16f}},
+            {{0.24f, 0.08f, 0.13f, 0.09f, 0.20f, 0.15f, 0.11f}},
+            {{0.24f, 0.14f, 0.08f, 0.15f, 0.20f, 0.09f, 0.10f}},
+            {{0.24f, 0.08f, 0.13f, 0.15f, 0.20f, 0.09f, 0.11f}},
+            {{0.24f, 0.07f, 0.13f, 0.09f, 0.20f, 0.12f, 0.15f}},
+            {{0.24f, 0.09f, 0.13f, 0.09f, 0.20f, 0.15f, 0.10f}},
+            {{0.24f, 0.14f, 0.08f, 0.15f, 0.20f, 0.09f, 0.10f}}
+        }};
+        ScaleEstimate scale;
+        std::string scaleError;
+        for (std::size_t mode = 0; mode < intervals.size(); ++mode) {
+            for (std::size_t tonic = 0; tonic < 12; ++tonic) {
+                PitchClassProfile fixture;
+                fixture.analyzedFrameCount = 64;
+                for (std::size_t degree = 0; degree < 7; ++degree)
+                    fixture.normalizedEnergy[(tonic + intervals[mode][degree]) % 12] =
+                        degreeEnergy[mode][degree];
+                float total = 0.0f;
+                for (const float value : fixture.normalizedEnergy)
+                    total += value;
+                for (auto& value : fixture.normalizedEnergy)
+                    value /= total;
+
+                check(estimateDiatonicScale(fixture, scale, scaleError) &&
+                      scale.tonicPitchClass == tonic &&
+                      static_cast<std::size_t>(scale.mode) == mode,
+                      "scale estimator identifies each synthetic tonic and diatonic mode");
+            }
+        }
+
+        PitchClassProfile uniformScaleProfile;
+        uniformScaleProfile.analyzedFrameCount = 32;
+        uniformScaleProfile.normalizedEnergy.fill(1.0f / 12.0f);
+        const auto previousScaleTonic = scale.tonicPitchClass;
+        check(!estimateDiatonicScale(uniformScaleProfile, scale, scaleError) &&
+              scale.tonicPitchClass == previousScaleTonic,
+              "uniform chroma is rejected without replacing the prior scale estimate");
+
+        auto invalidScaleProfile = uniformScaleProfile;
+        invalidScaleProfile.normalizedEnergy[2] = std::numeric_limits<float>::infinity();
+        check(!estimateDiatonicScale(invalidScaleProfile, scale, scaleError),
+              "non-finite chroma is rejected by scale estimation");
+    }
+
     if (failures != 0) {
         std::cerr << failures << " project model test(s) failed.\n";
         return 1;

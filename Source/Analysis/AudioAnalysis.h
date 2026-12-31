@@ -130,4 +130,26 @@ bool estimateMusicalKey(const PitchClassProfile& profile,
                         KeyEstimate& destination,
                         std::string& error);
 
+enum class DiatonicMode {
+    Ionian = 0,
+    Dorian,
+    Phrygian,
+    Lydian,
+    Mixolydian,
+    Aeolian,
+    Locrian
+};
+
+struct ScaleEstimate {
+    std::size_t tonicPitchClass = 0;
+    DiatonicMode mode = DiatonicMode::Ionian;
+    float confidence = 0.0f;
+    float runnerUpMargin = 0.0f;
+};
+
+// Compares chroma evidence against all 84 tonic/mode combinations.
+bool estimateDiatonicScale(const PitchClassProfile& profile,
+                           ScaleEstimate& destination,
+                           std::string& error);
+
 } // namespace kubilay::analysis
