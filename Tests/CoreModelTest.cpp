@@ -1277,6 +1277,16 @@ int main() {
             check(std::abs((grid.beatTimesSeconds[1] - grid.beatTimesSeconds[0]) - 0.5) < 1.0e-9,
                   "beat-grid positions preserve the estimated beat interval");
 
+        // Beat-grid confidence is bounded by the tempo estimate it depends on.
+        auto uncertainTempo = phaseTempo;
+        uncertainTempo.confidence = 0.35f;
+        BeatGrid uncertainConfidenceGrid;
+        check(estimateBeatGrid(phaseOnsets, uncertainTempo,
+                              uncertainConfidenceGrid, tempoError) &&
+              uncertainConfidenceGrid.confidence <= uncertainTempo.confidence &&
+              uncertainConfidenceGrid.confidence > 0.25f,
+              "beat-grid confidence is bounded by the underlying tempo confidence");
+
         const auto preservedGrid = grid.beatTimesSeconds;
         check(!estimateBeatGrid(phaseOnsets, TempoEstimate{}, grid, tempoError) &&
               grid.beatTimesSeconds == preservedGrid,

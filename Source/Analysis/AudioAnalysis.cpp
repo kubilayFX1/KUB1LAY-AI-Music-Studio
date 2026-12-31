@@ -390,7 +390,10 @@ bool estimateBeatGrid(const std::vector<OnsetEvent>& onsets,
     BeatGrid candidate;
     candidate.bpm = tempo.bpm;
     candidate.phaseSeconds = phase;
-    candidate.confidence = static_cast<float>(std::clamp(bestScore / totalWeight, 0.0, 1.0));
+    // Beat-grid confidence cannot exceed the confidence of the tempo estimate
+    // that defines its beat interval.
+    candidate.confidence = static_cast<float>(std::clamp(bestScore / totalWeight, 0.0, 1.0)) *
+                           tempo.confidence;
     candidate.beatTimesSeconds.reserve(static_cast<std::size_t>(lastIndex - firstIndex + 1.0));
     for (double index = firstIndex; index <= lastIndex; index += 1.0)
         candidate.beatTimesSeconds.push_back(phase + index * beatSeconds);
