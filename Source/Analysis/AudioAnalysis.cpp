@@ -967,8 +967,9 @@ bool estimateBassPitch(const MonoAnalysisBuffer& source,
     const std::size_t frameCount = 1 + (source.samples.size() - windowSize) / hopSize;
     constexpr std::size_t noteCount = lastMidiNote - firstMidiNote + 1;
     constexpr std::size_t harmonicCount = 4;
-    constexpr std::array<double, harmonicCount> harmonicWeights{1.0, 0.5, 0.3333333333, 0.25};
+    constexpr std::array<double, harmonicCount> harmonicWeights{1.0, 0.95, 0.3333333333, 0.25};
     std::array<double, noteCount> noteEnergy{};
+    std::array<double, noteCount> fundamentalEnergy{};
     std::array<std::size_t, noteCount> winningFrameCounts{};
     std::array<std::array<double, harmonicCount>, noteCount> coefficients{};
     std::array<std::array<bool, harmonicCount>, noteCount> validHarmonics{};
@@ -1018,6 +1019,8 @@ bool estimateBassPitch(const MonoAnalysisBuffer& source,
                 }
                 const double power = std::max(0.0, previous * previous +
                     previous2 * previous2 - coefficient * previous * previous2);
+                if (harmonic == 0)
+                    fundamentalEnergy[noteIndex] += power;
                 frameNoteEnergy[noteIndex] += power * harmonicWeights[harmonic];
             }
             noteEnergy[noteIndex] += frameNoteEnergy[noteIndex];
@@ -1053,8 +1056,19 @@ bool estimateBassPitch(const MonoAnalysisBuffer& source,
     candidate.frequencyHz = 440.0 * std::pow(2.0, (candidate.midiNote - 69) / 12.0);
     candidate.stableFrameRatio = static_cast<float>(winningFrameCounts[bestIndex]) /
                                  static_cast<float>(frameCount);
-    const float energySeparation = static_cast<float>(
-        std::clamp((bestEnergy - secondEnergy) / bestEnergy, 0.0, 1.0));
+    double secondFundamentalEnergy = 0.0;
+    for (std::size_t i = 0; i < fundamentalEnergy.size(); ++i) {
+        if (i != bestIndex)
+            secondFundamentalEnergy = std::max(secondFundamentalEnergy, fundamentalEnergy[i]);
+    }
+    // Harmonic support can make a sub-octave candidate score nearly as high as
+    // a pure tone's fundamental. Confidence therefore compares fundamentals,
+    // while the pitch decision itself still uses the harmonic-aware score.
+    const double bestFundamentalEnergy = fundamentalEnergy[bestIndex];
+    const float energySeparation = static_cast<float>(bestFundamentalEnergy > 1.0e-12
+        ? std::clamp((bestFundamentalEnergy - secondFundamentalEnergy) /
+                     bestFundamentalEnergy, 0.0, 1.0)
+        : 0.0);
     candidate.confidence = energySeparation * candidate.stableFrameRatio;
     candidate.analyzedFrameCount = frameCount;
     destination = candidate;
