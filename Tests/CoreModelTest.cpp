@@ -1453,8 +1453,11 @@ int main() {
         // must not count as multiple independent accent observations.
         auto duplicatedBeatAccents = barAccents;
         for (std::size_t i = 0; i < barAccents.size(); ++i) {
-            if (i % 4 == 1)
-                duplicatedBeatAccents.push_back(barAccents[i]);
+            if (i % 4 == 1) {
+                auto duplicate = barAccents[i];
+                duplicate.timeSeconds += 0.01;
+                duplicatedBeatAccents.push_back(duplicate);
+            }
         }
         std::sort(duplicatedBeatAccents.begin(), duplicatedBeatAccents.end(),
                   [](const OnsetEvent& left, const OnsetEvent& right) {
