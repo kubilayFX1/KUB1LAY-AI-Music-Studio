@@ -425,6 +425,10 @@ bool estimateBarGrid(const std::vector<OnsetEvent>& onsets,
     }
 
     const double beatSeconds = 60.0 / beatGrid.bpm;
+    if (beatGrid.phaseSeconds >= beatSeconds) {
+        error = "Bar-grid estimation requires a beat phase within one beat interval.";
+        return false;
+    }
     for (std::size_t i = 0; i < beatGrid.beatTimesSeconds.size(); ++i) {
         const double time = beatGrid.beatTimesSeconds[i];
         if (!std::isfinite(time) || time < 0.0 ||
@@ -432,6 +436,13 @@ bool estimateBarGrid(const std::vector<OnsetEvent>& onsets,
             error = "Bar-grid estimation requires finite, evenly spaced beat positions.";
             return false;
         }
+    }
+    const double firstBeatOffset = (beatGrid.beatTimesSeconds.front() - beatGrid.phaseSeconds) /
+                                   beatSeconds;
+    if (!std::isfinite(firstBeatOffset) ||
+        std::abs(firstBeatOffset - std::round(firstBeatOffset)) > 1.0e-5) {
+        error = "Bar-grid beat positions must align with the declared beat phase.";
+        return false;
     }
     for (std::size_t i = 0; i < onsets.size(); ++i) {
         if (!std::isfinite(onsets[i].timeSeconds) || onsets[i].timeSeconds < 0.0 ||

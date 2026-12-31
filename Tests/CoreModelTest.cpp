@@ -1409,6 +1409,18 @@ int main() {
               bars.barStartTimesSeconds == preservedBars,
               "unsupported meter leaves the previous bar grid unchanged");
 
+        auto phaseMismatchBeatGrid = syntheticBeatGrid;
+        phaseMismatchBeatGrid.phaseSeconds = 0.2;
+        check(!estimateBarGrid(barAccents, phaseMismatchBeatGrid, 4, bars, tempoError) &&
+              bars.barStartTimesSeconds == preservedBars,
+              "bar-grid rejects beat positions inconsistent with the declared beat phase");
+
+        auto outOfRangePhaseBeatGrid = syntheticBeatGrid;
+        outOfRangePhaseBeatGrid.phaseSeconds = 0.5;
+        check(!estimateBarGrid(barAccents, outOfRangePhaseBeatGrid, 4, bars, tempoError) &&
+              bars.barStartTimesSeconds == preservedBars,
+              "bar-grid rejects a phase outside the beat interval");
+
         auto invalidBeatGrid = syntheticBeatGrid;
         invalidBeatGrid.beatTimesSeconds[5] += 0.1;
         check(!estimateBarGrid(barAccents, invalidBeatGrid, 4, bars, tempoError) &&
