@@ -2119,6 +2119,23 @@ int main() {
         check(estimateBassPitch(competingBass, bass, bassError) &&
               bass.midiNote == 40,
               "bass estimator tracks the dominant note when a weaker independent bass note is present");
+
+        MonoAnalysisBuffer transientBass;
+        transientBass.sampleRate = sampleRate;
+        transientBass.samples.resize(32768);
+        const double transientFrequency = 440.0 *
+            std::pow(2.0, (48 - 69) / 12.0);
+        for (std::size_t i = 0; i < transientBass.samples.size(); ++i) {
+            const double time = static_cast<double>(i) / sampleRate;
+            const bool transient = i < 3200;
+            const double frequency = transient ? transientFrequency : dominantBassFrequency;
+            const double amplitude = transient ? 0.55 : 0.30;
+            transientBass.samples[i] = static_cast<float>(
+                amplitude * std::sin(2.0 * 3.141592653589793 * frequency * time));
+        }
+        check(estimateBassPitch(transientBass, bass, bassError) &&
+              bass.midiNote == 40,
+              "bass estimator favors a sustained bass note over a brief stronger low-frequency transient");
     }
 
     if (failures != 0) {
