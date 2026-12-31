@@ -962,13 +962,17 @@ bool estimateBassPitch(const MonoAnalysisBuffer& source,
     // as sample rates rise, while bounding the offline analysis cost.
     const auto targetWindowSize = static_cast<std::size_t>(
         std::llround(source.sampleRate * 0.5));
-    const std::size_t windowSize = std::clamp(
+    const std::size_t desiredWindowSize = std::clamp(
         targetWindowSize, minimumWindowSize, maximumWindowSize);
-    const std::size_t hopSize = windowSize / 2;
-    if (source.samples.size() < windowSize) {
-        error = "Bass-pitch analysis input is shorter than its sample-rate-adaptive analysis window.";
+    // Use the longest available input when a clip is shorter than the ideal
+    // sample-rate-adaptive window. This preserves useful analysis for short
+    // excerpts while still rejecting inputs too short for bass resolution.
+    if (source.samples.size() < minimumWindowSize) {
+        error = "Bass-pitch analysis input is shorter than the minimum analysis window.";
         return false;
     }
+    const std::size_t windowSize = std::min(desiredWindowSize, source.samples.size());
+    const std::size_t hopSize = std::max<std::size_t>(1, windowSize / 2);
     for (const float sample : source.samples) {
         if (!std::isfinite(sample)) {
             error = "Bass-pitch analysis input contains a non-finite sample.";
