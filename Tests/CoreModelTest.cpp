@@ -1981,6 +1981,20 @@ int main() {
         check(!estimateBassPitch(highFrequencyOnlyBass, bass, bassError),
               "bass estimator rejects signals with no meaningful energy in its supported register");
 
+        MonoAnalysisBuffer highFrequencyInterferenceBass;
+        highFrequencyInterferenceBass.sampleRate = sampleRate;
+        highFrequencyInterferenceBass.samples.resize(16384);
+        const double inBandFrequency = 440.0 * std::pow(2.0, (40 - 69) / 12.0);
+        for (std::size_t i = 0; i < highFrequencyInterferenceBass.samples.size(); ++i) {
+            const double time = static_cast<double>(i) / sampleRate;
+            highFrequencyInterferenceBass.samples[i] = static_cast<float>(
+                0.55 * std::sin(2.0 * 3.141592653589793 * inBandFrequency * time) +
+                0.25 * std::sin(2.0 * 3.141592653589793 * 1200.0 * time));
+        }
+        check(estimateBassPitch(highFrequencyInterferenceBass, bass, bassError) &&
+              bass.midiNote == 40,
+              "bass estimator retains a valid low note when higher-frequency interference is present");
+
         MonoAnalysisBuffer dcOnlyBass;
         dcOnlyBass.sampleRate = sampleRate;
         dcOnlyBass.samples.assign(16384, 0.35f);
