@@ -1427,6 +1427,14 @@ int main() {
               bars.barStartTimesSeconds == preservedBars,
               "irregular beat positions are rejected without replacing the previous bar grid");
 
+        // Accents that fall between beats must not create artificial metrical evidence.
+        auto offGridAccents = barAccents;
+        for (auto& accent : offGridAccents)
+            accent.timeSeconds += 0.25;
+        check(!estimateBarGrid(offGridAccents, syntheticBeatGrid, 4, bars, tempoError) &&
+              bars.barStartTimesSeconds == preservedBars,
+              "bar-grid rejects accents outside beat-alignment tolerance without replacing prior bars");
+
         // Validate common musical tempos across a broad operating range.
         const double referenceTempos[] = {60.0, 90.0, 120.0, 140.0, 160.0};
         for (const double referenceBpm : referenceTempos) {
