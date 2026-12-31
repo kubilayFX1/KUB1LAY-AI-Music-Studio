@@ -7,7 +7,21 @@ jobs:
       - uses: actions/checkout@v4
       - run: cmake -B build
       - run: cmake --build build --config Release --parallel
-      - run: ctest --test-dir build -C Release --output-on-failure --repeat until-fail:20
+      - run: ctest --test-dir build -C Release -R "^engine$" --output-on-failure
+      - name: Repeat core model test with per-run crash logs
+        shell: pwsh
+        run: |
+          for ($i = 1; $i -le 20; $i++) {
+            $log = Join-Path $env:RUNNER_TEMP "core-model-$i.log"
+            Write-Host "CoreModelTest run $i/20"
+            & .\build\CoreModelTest.exe *> $log
+            $exitCode = $LASTEXITCODE
+            if ($exitCode -ne 0) {
+              Write-Host "CoreModelTest failed on run $i with exit code $exitCode"
+              Get-Content $log
+              exit $exitCode
+            }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: KUB1LAY-VST3-Windows

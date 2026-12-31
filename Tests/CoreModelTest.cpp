@@ -92,6 +92,7 @@ int main() {
     check(!validateProject(invalid).empty(), "oversized note length is rejected safely");
 
 
+    std::cerr << "[diag] section: JSON persistence: round-trip preserves project structure and rejects bad input atomically." << std::endl;
     // JSON persistence: round-trip preserves project structure and rejects bad input atomically.
     const auto json = projectToJson(project);
     Project restored;
@@ -119,6 +120,7 @@ int main() {
           "unsupported schema version is rejected");
 
 
+    std::cerr << "[diag] section: Mixer state must survive project save/open, not just remain in the live UI." << std::endl;
     // Mixer state must survive project save/open, not just remain in the live UI.
     auto mixerPersistenceProject = project;
     mixerPersistenceProject.tracks[0].muted = true;
@@ -148,6 +150,7 @@ int main() {
           legacyMasterGainProject.masterGainDb == 0.0f,
           "older project JSON without master gain defaults to 0 dB");
 
+    std::cerr << "[diag] section: Bus routing model: only Bus tracks can receive routes, and the graph must be acyclic." << std::endl;
     // Bus routing model: only Bus tracks can receive routes, and the graph must be acyclic.
     auto routedProject = project;
     Track busTrack;
@@ -180,6 +183,7 @@ int main() {
     cyclicRoute.tracks[1].outputBusId = "bus-mastering";
     check(!validateProject(cyclicRoute).empty(), "cyclic Bus-to-Bus routing is rejected");
 
+    std::cerr << "[diag] section: Older schema-v1 projects without outputBusId remain loadable and default to master." << std::endl;
     // Older schema-v1 projects without outputBusId remain loadable and default to master.
     auto legacyRoutingJson = projectToJson(project);
     legacyRoutingJson = legacyRoutingJson.replace("    \\\"outputBusId\\\": \\\"\\\",\\n", "");
@@ -188,6 +192,7 @@ int main() {
           legacyRoutingProject.tracks.size() == 1 && legacyRoutingProject.tracks[0].outputBusId.empty(),
           "legacy project JSON without bus routing defaults to master output");
 
+    std::cerr << "[diag] section: Standard MIDI File round-trip for tempo, track identity and note events." << std::endl;
     // Standard MIDI File round-trip for tempo, track identity and note events.
     juce::MemoryBlock midiBytes;
     std::string midiError;
@@ -212,6 +217,7 @@ int main() {
           midiRestored.tracks.size() == unchangedAfterMidiFailure.tracks.size(),
           "failed MIDI import leaves destination unchanged");
 
+    std::cerr << "[diag] section: Offline audio renderer: real samples, track mute and stereo pan." << std::endl;
     // Offline audio renderer: real samples, track mute and stereo pan.
     juce::AudioBuffer<float> rendered;
     std::string audioError;
@@ -335,6 +341,7 @@ int main() {
     }
     check(mutedSoloMatches, "a muted solo track does not silence other audible tracks");
 
+    std::cerr << "[diag] section: Bus routing must affect rendered audio, not merely persist as project metadata." << std::endl;
     // Bus routing must affect rendered audio, not merely persist as project metadata.
     auto busRenderProject = project;
     Track renderBus;
@@ -403,6 +410,7 @@ int main() {
     }
     check(soloBusMatches, "solo Bus keeps routed tracks audible and excludes direct tracks");
 
+    std::cerr << "[diag] section: Real-time playback buffer: preparation copies samples off the callback," << std::endl;
     // Real-time playback buffer: preparation copies samples off the callback,
     // while processing copies prepared data without decoding or allocating.
     juce::AudioBuffer<float> playbackSource(2, 6);
@@ -564,6 +572,7 @@ int main() {
           stereoRmsBuffer.getRmsHoldLevel() == 0.0f,
           "audio callback clears master and both channel RMS holds on manual meter reset");
 
+    std::cerr << "[diag] section: Peak hold and clipping latch are published without callback-side allocation." << std::endl;
     // Peak hold and clipping latch are published without callback-side allocation.
     juce::AudioBuffer<float> clippingSource(2, 4);
     clippingSource.setSample(0, 0, 1.2f);
@@ -607,6 +616,7 @@ int main() {
           clippingBuffer.hasChannelClipped(1) && clippingBuffer.getPeakHoldLevel() >= 1.1f,
           "meter reset allows subsequent per-channel clipping events to be detected again");
 
+    std::cerr << "[diag] section: Resampling converts source duration to the device rate without changing pitch/speed." << std::endl;
     // Resampling converts source duration to the device rate without changing pitch/speed.
     juce::AudioBuffer<float> resampleSource(1, 4);
     resampleSource.setSample(0, 0, 0.0f); resampleSource.setSample(0, 1, 1.0f);
@@ -642,6 +652,7 @@ int main() {
     check(!kubilay::audio::renderProject(invalidAudioProject, 8000.0, rejectedRender, audioError),
           "audio renderer rejects invalid project data");
 
+    std::cerr << "[diag] section: WAV export: verify a valid RIFF/WAVE container and non-empty PCM payload." << std::endl;
     // WAV export: verify a valid RIFF/WAVE container and non-empty PCM payload.
     juce::MemoryBlock wavBytes;
     std::string wavError;
@@ -656,6 +667,7 @@ int main() {
     }
 
 
+    std::cerr << "[diag] section: Sample library scan: inspect real audio files and report usable metadata." << std::endl;
     // Sample library scan: inspect real audio files and report usable metadata.
     const auto sampleFolder = juce::File::getSpecialLocation(juce::File::tempDirectory)
                                   .getChildFile("kub1lay_sample_scan_test");
@@ -681,6 +693,7 @@ int main() {
             }
         }
     }
+    std::cerr << "[diag] section: Reference audio import: decode a real WAV file and validate metadata." << std::endl;
     // Reference audio import: decode a real WAV file and validate metadata.
     juce::AudioBuffer<float> importedReference;
     kubilay::audio::AudioFileInfo importedInfo;
@@ -692,6 +705,7 @@ int main() {
           "audio importer reports source metadata accurately");
     check(importedReference.getNumChannels() == 1 && importedReference.getNumSamples() == 800,
           "audio importer retains decoded sample data");
+    std::cerr << "[diag] section: Deterministic signal diagnostics: peak, RMS, DC offset and clipping ratio." << std::endl;
     // Deterministic signal diagnostics: peak, RMS, DC offset and clipping ratio.
     juce::AudioBuffer<float> diagnosticSignal(1, 4);
     diagnosticSignal.setSample(0, 0, 1.0f);
@@ -707,6 +721,7 @@ int main() {
           std::abs(signalMetrics.dcOffset) < 0.0001 &&
           std::abs(signalMetrics.clippedSampleRatio - 0.5) < 0.0001,
           "signal analyzer calculates peak, RMS, DC offset and clipping ratio");
+    std::cerr << "[diag] section: Waveform envelope: each point preserves the minimum and maximum sample" << std::endl;
     // Waveform envelope: each point preserves the minimum and maximum sample
     // across its time bucket and all channels.
     juce::AudioBuffer<float> waveformSignal(1, 8);
@@ -744,6 +759,7 @@ int main() {
           "signal analyzer rejects an empty buffer");
 
 
+    std::cerr << "[diag] section: Project asset persistence: copy imported audio into Assets and retain a" << std::endl;
     // Project asset persistence: copy imported audio into Assets and retain a
     // stable project-relative reference that survives JSON serialization.
     const auto assetProjectFolder = juce::File::getSpecialLocation(juce::File::tempDirectory)
@@ -840,6 +856,7 @@ int main() {
               "reopened project rejects an audio asset whose content hash changed");
     }
 
+    std::cerr << "[diag] section: WAV export must resolve project-relative reference assets from the" << std::endl;
     // WAV export must resolve project-relative reference assets from the
     // saved project folder, not the application's working directory.
     auto audioExportProject = assetProject;
@@ -855,6 +872,7 @@ int main() {
     check(audioWavBytes.getSize() > 44,
           "WAV export with reference audio writes a non-empty PCM payload");
 
+    std::cerr << "[diag] section: Use an audio-only project so existing MIDI tracks cannot contaminate" << std::endl;
     // Use an audio-only project so existing MIDI tracks cannot contaminate
     // assertions about the reference clip's start position, pan, or mute state.
     if (audioTrack != assetProject.tracks.end() && !audioTrack->clips.empty()) {
@@ -887,6 +905,7 @@ int main() {
     assetProjectFolder.deleteRecursively();
     relocatedProjectFolder.deleteRecursively();
 
+    std::cerr << "[diag] section: A short generated MP3 fixture exercises the complete reference-audio path." << std::endl;
     // A short generated MP3 fixture exercises the complete reference-audio path.
     const auto mp3TestFolder = juce::File::getSpecialLocation(juce::File::tempDirectory)
                                   .getChildFile("kub1lay_mp3_reference_test");
@@ -960,6 +979,7 @@ int main() {
     const auto invalidScan = kubilay::audio::scanSampleLibrary(juce::File());
     check(!invalidScan.error.empty(), "sample scanner rejects an invalid folder");
 
+    std::cerr << "[diag] section: One-shot sample playback: decode the WAV, resample to the output rate and" << std::endl;
     // One-shot sample playback: decode the WAV, resample to the output rate and
     // shift pitch by MIDI semitones without using a synthetic oscillator.
     kubilay::audio::SamplePlayer samplePlayer;
@@ -989,6 +1009,7 @@ int main() {
     check(!samplePlayer.renderNote(128, 45, 8000.0, 1.0f, octavePlayback, samplePlayerError),
           "sample player rejects MIDI pitches outside 0-127");
 
+    std::cerr << "[diag] section: Project integration: a clip asset ID resolves to a real WAV and replaces" << std::endl;
     // Project integration: a clip asset ID resolves to a real WAV and replaces
     // the synthetic oscillator path during offline rendering.
     auto sampleProject = project;
@@ -1020,6 +1041,7 @@ int main() {
     sampleFolder.deleteRecursively();
 
 
+    std::cerr << "[diag] section: Reference-analysis input preparation: stable mono fold-down for offline analyzers." << std::endl;
     // Reference-analysis input preparation: stable mono fold-down for offline analyzers.
     {
         using kubilay::analysis::MonoAnalysisBuffer;
@@ -1059,6 +1081,7 @@ int main() {
     }
 
 
+    std::cerr << "[diag] section: Fixed-size overlapping frames provide stable time-domain features for later tempo/key analysis." << std::endl;
     // Fixed-size overlapping frames provide stable time-domain features for later tempo/key analysis.
     {
         using namespace kubilay::analysis;
@@ -1101,6 +1124,7 @@ int main() {
     }
 
 
+    std::cerr << "[diag] section: Adaptive onset detection marks local positive RMS-flux peaks." << std::endl;
     // Adaptive onset detection marks local positive RMS-flux peaks.
     {
         using namespace kubilay::analysis;
@@ -1138,6 +1162,7 @@ int main() {
     }
 
 
+    std::cerr << "[diag] section: Tempo estimation evaluates beat multiples instead of blindly selecting" << std::endl;
     // Tempo estimation evaluates beat multiples instead of blindly selecting
     // the strongest slower periodicity (the classic half-tempo failure).
     {
@@ -1165,6 +1190,7 @@ int main() {
               std::abs(estimate.bpm - 120.0) < 0.01,
               "tempo estimator compensates for a missed beat using interval multiples");
 
+    std::cerr << "[diag] section: A long gap caused by several consecutive missed attacks should not" << std::endl;
         // A long gap caused by several consecutive missed attacks should not
         // force the estimator to abandon an otherwise stable pulse.
         std::vector<OnsetEvent> sparseOnsets;
@@ -1183,6 +1209,7 @@ int main() {
               estimate.confidence > 0.95f,
               "tempo estimator recovers a stable pulse across a six-beat onset gap");
 
+    std::cerr << "[diag] section: A few false-positive onset detections should not pull the fitted" << std::endl;
         // A few false-positive onset detections should not pull the fitted
         // pulse away from the regular beat grid.
         std::vector<OnsetEvent> noisyOnsets;
@@ -1209,6 +1236,7 @@ int main() {
               estimate.confidence > 0.55f,
               "tempo estimator resists occasional false-positive onset detections");
 
+    std::cerr << "[diag] section: Weak accidental attacks should have less influence than strong beat attacks." << std::endl;
         // Weak accidental attacks should have less influence than strong beat attacks.
         std::vector<OnsetEvent> strengthWeightedOnsets;
         for (std::size_t i = 0; i < 21; ++i) {
@@ -1233,6 +1261,7 @@ int main() {
               estimate.confidence > 0.75f,
               "tempo fitting gives weak false-positive attacks less influence than strong beats");
 
+    std::cerr << "[diag] section: Zero-strength inputs retain compatibility with callers that omit onset strength." << std::endl;
         // Zero-strength inputs retain compatibility with callers that omit onset strength.
         auto unweightedOnsets = onsets;
         for (auto& event : unweightedOnsets)
@@ -1246,6 +1275,7 @@ int main() {
         check(!estimateTempo(invalidStrengthOnsets, 40.0, 240.0, estimate, tempoError),
               "tempo estimator rejects non-finite onset strengths");
 
+    std::cerr << "[diag] section: Beat-grid phase should align the regular pulse and ignore weak off-grid attacks." << std::endl;
         // Beat-grid phase should align the regular pulse and ignore weak off-grid attacks.
         std::vector<OnsetEvent> phaseOnsets;
         for (std::size_t i = 0; i < 17; ++i) {
@@ -1277,6 +1307,7 @@ int main() {
             check(std::abs((grid.beatTimesSeconds[1] - grid.beatTimesSeconds[0]) - 0.5) < 1.0e-9,
                   "beat-grid positions preserve the estimated beat interval");
 
+    std::cerr << "[diag] section: Beat-grid confidence is bounded by the tempo estimate it depends on." << std::endl;
         // Beat-grid confidence is bounded by the tempo estimate it depends on.
         auto uncertainTempo = phaseTempo;
         uncertainTempo.confidence = 0.35f;
@@ -1297,6 +1328,7 @@ int main() {
               grid.beatTimesSeconds == preservedGrid,
               "negative onset strength is rejected without replacing the previous beat grid");
 
+    std::cerr << "[diag] section: Bar-grid inference should identify repeated strong downbeat accents." << std::endl;
         // Bar-grid inference should identify repeated strong downbeat accents.
         std::vector<OnsetEvent> barAccents;
         BeatGrid syntheticBeatGrid;
@@ -1319,6 +1351,7 @@ int main() {
               bars.barStartTimesSeconds.size() == 8 && bars.confidence > 0.70f,
               "bar-grid estimator locates repeated downbeat accents in 4/4");
 
+    std::cerr << "[diag] section: Validate common triple, compound-duple, and odd-meter groupings." << std::endl;
         // Validate common triple, compound-duple, and odd-meter groupings.
         std::cerr << "[diag] entering meter fixtures\n";
         const std::size_t meterFixtures[] = {3, 5, 6};
@@ -1349,6 +1382,7 @@ int main() {
         }
 
         std::cerr << "[diag] meter fixtures complete\n";
+    std::cerr << "[diag] section: Downbeat contrast cannot make the bar grid more certain than its" << std::endl;
         // Downbeat contrast cannot make the bar grid more certain than its
         // underlying beat grid.
         auto uncertainBeatGrid = syntheticBeatGrid;
@@ -1359,6 +1393,7 @@ int main() {
               uncertainBars.confidence <= uncertainBeatGrid.confidence &&
               uncertainBars.confidence > 0.25f,
               "bar-grid confidence is bounded by the underlying beat-grid confidence");
+    std::cerr << "[diag] section: Downbeat confidence must reflect how many complete bars contain" << std::endl;
         // Downbeat confidence must reflect how many complete bars contain
         // usable accent evidence, not just the contrast inside one isolated bar.
         auto sparseBarAccents = barAccents;
@@ -1375,6 +1410,7 @@ int main() {
               sparseBars.confidence > 0.0f,
               "bar-grid confidence decreases when accent evidence covers only a small part of the clip");
 
+    std::cerr << "[diag] section: Repeated downbeat-only evidence should be less certain than" << std::endl;
         // Repeated downbeat-only evidence should be less certain than
         // accents distributed across every beat in each complete bar.
         std::vector<OnsetEvent> downbeatOnlyAccents;
@@ -1389,6 +1425,7 @@ int main() {
               downbeatOnlyBars.confidence > 0.0f,
               "bar-grid confidence reflects beat-level evidence coverage within active bars");
 
+    std::cerr << "[diag] section: One unusually loud syncopated bar must not outweigh the repeated" << std::endl;
         // One unusually loud syncopated bar must not outweigh the repeated
         // downbeat pattern across quieter bars.
         std::vector<OnsetEvent> dynamicBarAccents;
@@ -1412,6 +1449,7 @@ int main() {
               dynamicBars.downbeatBeatIndex == 0,
               "bar-grid phase resists one unusually loud syncopated bar");
 
+    std::cerr << "[diag] section: A shifted downbeat phase at the tail must not emit a partial final bar." << std::endl;
         // A shifted downbeat phase at the tail must not emit a partial final bar.
         std::vector<OnsetEvent> shiftedBarAccents;
         BeatGrid shiftedBeatGrid;
@@ -1434,6 +1472,7 @@ int main() {
               std::abs(shiftedBars.barStartTimesSeconds.back() - 13.6) < 1.0e-9,
               "bar-grid omits an incomplete final bar when downbeat phase is shifted");
 
+    std::cerr << "[diag] section: Finite but extreme out-of-range timestamps must be ignored safely" << std::endl;
         // Finite but extreme out-of-range timestamps must be ignored safely
         // rather than overflowing the integer beat-index conversion.
         auto extremeOutOfRangeAccents = barAccents;
@@ -1471,6 +1510,7 @@ int main() {
               bars.barStartTimesSeconds == preservedBars,
               "irregular beat positions are rejected without replacing the previous bar grid");
 
+    std::cerr << "[diag] section: Accents that fall between beats must not create artificial metrical evidence." << std::endl;
         // Accents that fall between beats must not create artificial metrical evidence.
         auto offGridAccents = barAccents;
         for (auto& accent : offGridAccents)
@@ -1479,6 +1519,7 @@ int main() {
               bars.barStartTimesSeconds == preservedBars,
               "bar-grid rejects accents outside beat-alignment tolerance without replacing prior bars");
 
+    std::cerr << "[diag] section: Repeated detections of the same transient inside one beat window" << std::endl;
         // Repeated detections of the same transient inside one beat window
         // must not count as multiple independent accent observations.
         auto duplicatedBeatAccents = barAccents;
@@ -1500,6 +1541,7 @@ int main() {
               std::abs(duplicatedBars.confidence - bars.confidence) < 1.0e-6f,
               "duplicate detections within a beat window do not inflate bar accent evidence");
 
+    std::cerr << "[diag] section: Validate common musical tempos across a broad operating range." << std::endl;
         // Validate common musical tempos across a broad operating range.
         const double referenceTempos[] = {60.0, 90.0, 120.0, 140.0, 160.0};
         for (const double referenceBpm : referenceTempos) {
@@ -1523,6 +1565,7 @@ int main() {
                   "stable tempo fixtures produce high confidence and complete interval counts");
         }
 
+    std::cerr << "[diag] section: If every detected attack is one second apart, 60 BPM is the" << std::endl;
         // If every detected attack is one second apart, 60 BPM is the
         // directly supported pulse; do not report its unsupported 120 BPM double.
         std::vector<OnsetEvent> oneSecondOnsets;
@@ -1538,6 +1581,7 @@ int main() {
               std::abs(estimate.bpm - 60.0) < 0.05,
               "tempo ambiguity prefers the pulse supported by direct beat-to-beat attacks");
 
+    std::cerr << "[diag] section: A mixture of beat intervals and occasional missed beats must retain" << std::endl;
         // A mixture of beat intervals and occasional missed beats must retain
         // the faster pulse when the shorter intervals directly support it.
         std::vector<OnsetEvent> mixedMissedBeatOnsets;
@@ -1555,6 +1599,7 @@ int main() {
               std::abs(estimate.bpm - 120.0) < 0.8,
               "tempo ambiguity preserves the faster pulse when direct beat evidence exists");
 
+    std::cerr << "[diag] section: Small alternating timing deviations simulate real onset jitter." << std::endl;
         // Small alternating timing deviations simulate real onset jitter.
         std::vector<OnsetEvent> jitteredOnsets;
         for (std::size_t i = 0; i < 17; ++i) {
@@ -1570,6 +1615,7 @@ int main() {
               estimate.confidence > 0.95f,
               "tempo estimate remains stable under small alternating onset timing jitter");
 
+    std::cerr << "[diag] section: Weighted least-squares refinement should recover tempo from" << std::endl;
         // Weighted least-squares refinement should recover tempo from
         // alternating early/late onset timing without inheriting seed bias.
         std::vector<OnsetEvent> quantizedJitterOnsets;
@@ -1588,6 +1634,7 @@ int main() {
               estimate.confidence > 0.90f,
               "weighted tempo refinement recovers the reference BPM from alternating onset jitter");
 
+    std::cerr << "[diag] section: The requested BPM window must constrain candidate selection." << std::endl;
         // The requested BPM window must constrain candidate selection.
         check(estimateTempo(onsets, 100.0, 180.0, estimate, tempoError) &&
               estimate.bpm >= 100.0 && estimate.bpm <= 180.0 &&
