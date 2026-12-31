@@ -884,11 +884,25 @@ int main() {
         audioOnlyProject.tracks.clear();
         audioOnlyProject.tracks.push_back(*audioTrack);
         std::cerr << "[diag] audio-only: isolated track copied" << std::endl;
+        std::cerr << "[diag] audio-only: before isolated track reference" << std::endl;
         auto& isolatedAudioTrack = audioOnlyProject.tracks.front();
-        isolatedAudioTrack.clips[0].startTick = 160; // 100 ms at 100 BPM and 960 PPQ.
+        std::cerr << "[diag] audio-only: isolated track reference acquired tracks="
+                  << audioOnlyProject.tracks.size()
+                  << " clips=" << isolatedAudioTrack.clips.size() << std::endl;
+        if (isolatedAudioTrack.clips.empty()) {
+            std::cerr << "[diag] audio-only: isolated track unexpectedly has no clips" << std::endl;
+        } else {
+            std::cerr << "[diag] audio-only: before clip startTick update" << std::endl;
+            isolatedAudioTrack.clips[0].startTick = 160; // 100 ms at 100 BPM and 960 PPQ.
+            std::cerr << "[diag] audio-only: after clip startTick update" << std::endl;
+        }
+        std::cerr << "[diag] audio-only: before pan update" << std::endl;
         isolatedAudioTrack.pan = -1.0f;
+        std::cerr << "[diag] audio-only: after pan update" << std::endl;
         isolatedAudioTrack.muted = false;
+        std::cerr << "[diag] audio-only: before reference buffer construction" << std::endl;
         juce::AudioBuffer<float> referenceRender;
+        std::cerr << "[diag] audio-only: after reference buffer construction" << std::endl;
         std::cerr << "[diag] audio-only: before reference render" << std::endl;
         const bool referenceRendered = kubilay::audio::renderProject(
             audioOnlyProject, 8000.0, assetProjectFolder, referenceRender, importError);
