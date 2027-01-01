@@ -2374,6 +2374,53 @@ int main() {
                   "short bass passing note remains ordered across multiple hop sizes");
         }
 
+        // Event timing should remain bounded and comparable when the same
+        // continuous bass phrase is analyzed with different hop sizes.
+        std::array<double, 3> passingNoteDurations = {};
+        const double shortTransitionDuration =
+            static_cast<double>(shortTransitionBass.samples.size()) / sampleRate;
+        const double shortTransitionSegmentDuration =
+            static_cast<double>(bassWindowSamples) / sampleRate;
+        for (std::size_t hopIndex = 0;
+             hopIndex < shortTransitionHopSizes.size(); ++hopIndex) {
+            std::vector<BassNoteEvent> timingTimeline;
+            const auto hopSize = shortTransitionHopSizes[hopIndex];
+            const bool transcribed = transcribeBassNotes(
+                shortTransitionBass, bassWindowSamples, hopSize,
+                timingTimeline, bassError);
+            bool validTiming = transcribed && !timingTimeline.empty();
+            double passingDuration = 0.0;
+            double previousEnd = 0.0;
+            for (std::size_t eventIndex = 0;
+                 validTiming && eventIndex < timingTimeline.size(); ++eventIndex) {
+                const auto& event = timingTimeline[eventIndex];
+                validTiming = std::isfinite(event.startTimeSeconds) &&
+                    std::isfinite(event.endTimeSeconds) &&
+                    event.startTimeSeconds >= 0.0 &&
+                    event.endTimeSeconds > event.startTimeSeconds &&
+                    event.endTimeSeconds <= shortTransitionDuration + 1.0e-9 &&
+                    (eventIndex == 0 ||
+                     event.startTimeSeconds >= previousEnd - 1.0e-9);
+                if (event.midiNote == 43)
+                    passingDuration += event.endTimeSeconds - event.startTimeSeconds;
+                previousEnd = event.endTimeSeconds;
+            }
+            validTiming = validTiming &&
+                std::abs(timingTimeline.front().startTimeSeconds) < 1.0e-9 &&
+                std::abs(timingTimeline.back().endTimeSeconds -
+                         shortTransitionDuration) < 1.0e-9 &&
+                passingDuration > 0.0 &&
+                passingDuration < shortTransitionDuration;
+            passingNoteDurations[hopIndex] = passingDuration;
+            check(validTiming,
+                  "bass event timing stays finite, ordered, positive, and within clip boundaries across hop sizes");
+        }
+        const auto passingDurationBounds = std::minmax_element(
+            passingNoteDurations.begin(), passingNoteDurations.end());
+        check(*passingDurationBounds.second - *passingDurationBounds.first <=
+                  shortTransitionSegmentDuration,
+              "passing bass-note duration remains consistent within one analysis window across hop sizes");
+
         std::vector<BassNoteEvent> overlappedBassTimeline;
         check(transcribeBassNotes(bassSequence, bassWindowSamples,
                                   bassWindowSamples / 2, overlappedBassTimeline,
