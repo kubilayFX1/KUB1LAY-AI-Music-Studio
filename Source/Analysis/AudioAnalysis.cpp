@@ -1140,18 +1140,9 @@ bool transcribeBassNotes(const MonoAnalysisBuffer& source,
         if (!estimateBassPitch(window, pitch, pitchError))
             continue;
 
-        // Each analysis window votes for the hop-sized region around its
-        // centre. Using the full window bounds makes neighbouring note events
-        // overlap whenever the analysis windows overlap.
-        const double windowCenter = static_cast<double>(start) +
-                                    static_cast<double>(windowSizeSamples) * 0.5;
-        const double halfHop = static_cast<double>(hopSizeSamples) * 0.5;
-        const double clipDuration = static_cast<double>(source.samples.size()) /
-                                    source.sampleRate;
-        const double startSeconds = std::max(
-            0.0, (windowCenter - halfHop) / source.sampleRate);
-        const double endSeconds = std::min(
-            clipDuration, (windowCenter + halfHop) / source.sampleRate);
+        const double startSeconds = static_cast<double>(start) / source.sampleRate;
+        const double endSeconds = static_cast<double>(start + windowSizeSamples) /
+                                  source.sampleRate;
         if (!candidate.empty() && candidate.back().midiNote == pitch.midiNote &&
             startSeconds <= candidate.back().endTimeSeconds + 1.0e-9) {
             auto& event = candidate.back();

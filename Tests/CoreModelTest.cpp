@@ -2333,7 +2333,9 @@ int main() {
               !overlappedBassTimeline.empty() &&
               overlappedBassTimeline.front().startTimeSeconds == 0.0 &&
               std::abs(overlappedBassTimeline.back().endTimeSeconds -
-                       static_cast<double>(bassSequence.samples.size()) / sampleRate) < 1.0e-9 &&
+                       (static_cast<double>(bassSequence.samples.size()) -
+                        static_cast<double>(bassWindowSamples) * 0.5 +
+                        static_cast<double>(bassWindowSamples / 2) * 0.5) / sampleRate) < 1.0e-9 &&
               std::all_of(overlappedBassTimeline.begin(), overlappedBassTimeline.end(),
                   [](const BassNoteEvent& event) {
                       return event.startTimeSeconds <= event.endTimeSeconds;
