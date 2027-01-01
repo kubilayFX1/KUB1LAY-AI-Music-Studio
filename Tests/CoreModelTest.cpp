@@ -3079,6 +3079,52 @@ int main() {
         check(briefDipValid,
               "a brief amplitude dip does not split a sustained bass note across hop sizes");
 
+        // Sweep brief gain dips across the note timeline and several durations.
+        // This guards against position-dependent gaps being mistaken for note ends.
+        bool dipSweepValid = true;
+        const std::array<double, 3> dipPositions = {{0.20, 0.50, 0.80}};
+        const std::array<double, 3> dipDurationsSeconds = {{0.02, 0.04, 0.06}};
+        for (const double position : dipPositions) {
+            for (const double durationSeconds : dipDurationsSeconds) {
+                MonoAnalysisBuffer sweptDipBass;
+                sweptDipBass.sampleRate = sampleRate;
+                sweptDipBass.samples.resize(bassWindowSamples * 8);
+                const std::size_t dipBegin = static_cast<std::size_t>(
+                    static_cast<double>(sweptDipBass.samples.size()) * position);
+                const std::size_t dipSamples = static_cast<std::size_t>(
+                    sampleRate * durationSeconds);
+                for (std::size_t i = 0; i < sweptDipBass.samples.size(); ++i) {
+                    const double time = static_cast<double>(i) / sampleRate;
+                    const bool insideDip =
+                        i >= dipBegin && i < dipBegin + dipSamples;
+                    const double amplitude = insideDip ? 0.035 : 0.58;
+                    sweptDipBass.samples[i] = static_cast<float>(
+                        amplitude * std::sin(
+                            2.0 * 3.141592653589793 * sustainedFrequency * time));
+                }
+
+                for (const auto hopSize : briefDipHopSizes) {
+                    const std::size_t expectedWindowCount =
+                        1 + (sweptDipBass.samples.size() - bassWindowSamples) /
+                            hopSize;
+                    std::vector<BassNoteEvent> sweptTimeline;
+                    const bool timelineValid = transcribeBassNotes(
+                        sweptDipBass, bassWindowSamples, hopSize,
+                        sweptTimeline, bassError) &&
+                        sweptTimeline.size() == 1 &&
+                        sweptTimeline.front().midiNote == 40 &&
+                        sweptTimeline.front().analyzedWindowCount ==
+                            expectedWindowCount &&
+                        std::isfinite(sweptTimeline.front().confidence) &&
+                        sweptTimeline.front().confidence >= 0.0f &&
+                        sweptTimeline.front().confidence <= 1.0f;
+                    dipSweepValid = dipSweepValid && timelineValid;
+                }
+            }
+        }
+        check(dipSweepValid,
+              "sustained bass remains one event for short amplitude dips at different positions and durations");
+
         // Invalid sample rates must be rejected before timestamp calculation,
         // and a failed call must leave the caller's previous timeline intact.
         MonoAnalysisBuffer invalidRateBass = bassSequence;
