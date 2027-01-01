@@ -2906,6 +2906,71 @@ int main() {
                   "amplitude-varied sustained bass confidence and window accounting remain exact across overlapping hop sizes");
         }
 
+        // A gradual gain ramp across one sustained bass note must not split
+        // the note or destabilize confidence accounting.
+        MonoAnalysisBuffer rampedAmplitudeBass;
+        rampedAmplitudeBass.sampleRate = sampleRate;
+        rampedAmplitudeBass.samples.resize(bassWindowSamples * 8);
+        for (std::size_t i = 0; i < rampedAmplitudeBass.samples.size(); ++i) {
+            const double progress =
+                static_cast<double>(i) /
+                static_cast<double>(rampedAmplitudeBass.samples.size() - 1);
+            const double amplitude = 0.24 + 0.56 * progress;
+            const double time = static_cast<double>(i) / sampleRate;
+            rampedAmplitudeBass.samples[i] = static_cast<float>(
+                amplitude * std::sin(2.0 * 3.141592653589793 *
+                                     sustainedFrequency * time));
+        }
+
+        bool rampedAmplitudeValid = true;
+        const std::array<std::size_t, 3> rampedHopSizes = {{
+            bassWindowSamples / 4,
+            bassWindowSamples / 3,
+            bassWindowSamples / 2
+        }};
+        for (const auto hopSize : rampedHopSizes) {
+            const std::size_t expectedWindowCount =
+                1 + (rampedAmplitudeBass.samples.size() - bassWindowSamples) /
+                    hopSize;
+            double expectedConfidence = 0.0;
+            bool windowEstimatesValid = true;
+            for (std::size_t windowIndex = 0;
+                 windowIndex < expectedWindowCount; ++windowIndex) {
+                MonoAnalysisBuffer window;
+                window.sampleRate = sampleRate;
+                const auto begin = rampedAmplitudeBass.samples.begin() +
+                    static_cast<std::ptrdiff_t>(windowIndex * hopSize);
+                window.samples.assign(
+                    begin, begin + static_cast<std::ptrdiff_t>(bassWindowSamples));
+                BassPitchEstimate estimate;
+                const bool estimated = estimateBassPitch(window, estimate, bassError);
+                windowEstimatesValid = windowEstimatesValid && estimated &&
+                    estimate.midiNote == 40 &&
+                    std::isfinite(estimate.confidence) &&
+                    estimate.confidence >= 0.0f && estimate.confidence <= 1.0f;
+                if (estimated)
+                    expectedConfidence += estimate.confidence /
+                        static_cast<double>(expectedWindowCount);
+            }
+
+            std::vector<BassNoteEvent> rampedTimeline;
+            const bool timelineValid = transcribeBassNotes(
+                rampedAmplitudeBass, bassWindowSamples, hopSize,
+                rampedTimeline, bassError) &&
+                rampedTimeline.size() == 1 &&
+                rampedTimeline.front().midiNote == 40 &&
+                rampedTimeline.front().analyzedWindowCount == expectedWindowCount &&
+                std::isfinite(rampedTimeline.front().confidence) &&
+                rampedTimeline.front().confidence >= 0.0f &&
+                rampedTimeline.front().confidence <= 1.0f &&
+                std::abs(rampedTimeline.front().confidence - expectedConfidence) <
+                    1.0e-5;
+            rampedAmplitudeValid =
+                rampedAmplitudeValid && windowEstimatesValid && timelineValid;
+        }
+        check(rampedAmplitudeValid,
+              "gradually changing bass amplitude remains one event with exact confidence averaging across hop sizes");
+
         // Invalid sample rates must be rejected before timestamp calculation,
         // and a failed call must leave the caller's previous timeline intact.
         MonoAnalysisBuffer invalidRateBass = bassSequence;
