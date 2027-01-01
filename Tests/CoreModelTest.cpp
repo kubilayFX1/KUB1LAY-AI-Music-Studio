@@ -2490,6 +2490,45 @@ int main() {
                   separatedBassTimeline[1].startTimeSeconds,
               "bass transcription keeps identical notes separate across a silent gap");
 
+        // The measured silent gap between repeated notes should remain
+        // stable when the analysis hop becomes denser.
+        const std::array<std::size_t, 3> separatedHopSizes = {{
+            bassWindowSamples / 4,
+            bassWindowSamples / 3,
+            bassWindowSamples / 2
+        }};
+        std::array<double, 3> measuredSilentGaps = {};
+        const double separatedClipDuration =
+            static_cast<double>(separatedBass.samples.size()) / sampleRate;
+        for (std::size_t hopIndex = 0;
+             hopIndex < separatedHopSizes.size(); ++hopIndex) {
+            std::vector<BassNoteEvent> timingTimeline;
+            const bool transcribed = transcribeBassNotes(
+                separatedBass, bassWindowSamples, separatedHopSizes[hopIndex],
+                timingTimeline, bassError);
+            const bool hasTwoSeparatedNotes = transcribed &&
+                timingTimeline.size() == 2 &&
+                timingTimeline[0].midiNote == 40 &&
+                timingTimeline[1].midiNote == 40 &&
+                timingTimeline[0].startTimeSeconds == 0.0 &&
+                timingTimeline[0].endTimeSeconds <
+                    timingTimeline[1].startTimeSeconds &&
+                std::abs(timingTimeline.back().endTimeSeconds -
+                         separatedClipDuration) < 1.0e-9;
+            double silentGap = 0.0;
+            if (hasTwoSeparatedNotes)
+                silentGap = timingTimeline[1].startTimeSeconds -
+                            timingTimeline[0].endTimeSeconds;
+            measuredSilentGaps[hopIndex] = silentGap;
+            check(hasTwoSeparatedNotes && silentGap > 0.0,
+                  "silent bass gap remains a positive interval across hop sizes");
+        }
+        const auto silentGapBounds = std::minmax_element(
+            measuredSilentGaps.begin(), measuredSilentGaps.end());
+        check(*silentGapBounds.second - *silentGapBounds.first <=
+                  static_cast<double>(bassWindowSamples) / sampleRate,
+              "measured silent-gap duration remains consistent within one analysis window across hop sizes");
+
         // Invalid sample rates must be rejected before timestamp calculation,
         // and a failed call must leave the caller's previous timeline intact.
         MonoAnalysisBuffer invalidRateBass = bassSequence;
