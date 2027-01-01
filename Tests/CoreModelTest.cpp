@@ -2623,6 +2623,70 @@ int main() {
         check(individualConfidenceValid && mergedConfidenceValid,
               "merged bass-event confidence equals the mean of its contributing window confidences");
 
+        // Confidence averaging must remain local to each contiguous note event:
+        // a later return to the same pitch must start a fresh confidence average.
+        const std::array<int, 5> confidencePhraseNotes = {{40, 40, 43, 43, 40}};
+        MonoAnalysisBuffer segmentedConfidenceBass;
+        segmentedConfidenceBass.sampleRate = sampleRate;
+        segmentedConfidenceBass.samples.resize(bassWindowSamples *
+                                                 confidencePhraseNotes.size());
+        std::array<float, 5> expectedSegmentConfidences = {};
+        bool segmentedEstimatesValid = true;
+        for (std::size_t segment = 0;
+             segment < confidencePhraseNotes.size(); ++segment) {
+            const double frequency = 440.0 * std::pow(
+                2.0, (confidencePhraseNotes[segment] - 69) / 12.0);
+            MonoAnalysisBuffer individualWindow;
+            individualWindow.sampleRate = sampleRate;
+            individualWindow.samples.resize(bassWindowSamples);
+            for (std::size_t i = 0; i < bassWindowSamples; ++i) {
+                const double time = static_cast<double>(i) / sampleRate;
+                const double fundamental = 0.55 * std::sin(
+                    2.0 * 3.141592653589793 * frequency * time);
+                const double harmonic = segment == 1 || segment == 3
+                    ? 0.16 * std::sin(2.0 * 3.141592653589793 *
+                                      frequency * 2.0 * time)
+                    : 0.0;
+                const float sample = static_cast<float>(fundamental + harmonic);
+                segmentedConfidenceBass.samples[
+                    segment * bassWindowSamples + i] = sample;
+                individualWindow.samples[i] = sample;
+            }
+            BassPitchEstimate estimate;
+            const bool estimated = estimateBassPitch(
+                individualWindow, estimate, bassError);
+            segmentedEstimatesValid = segmentedEstimatesValid && estimated &&
+                estimate.midiNote == confidencePhraseNotes[segment] &&
+                std::isfinite(estimate.confidence) &&
+                estimate.confidence >= 0.0f && estimate.confidence <= 1.0f;
+            if (estimated)
+                expectedSegmentConfidences[segment] = estimate.confidence;
+        }
+
+        std::vector<BassNoteEvent> segmentedConfidenceTimeline;
+        const bool segmentedTranscriptionValid = transcribeBassNotes(
+            segmentedConfidenceBass, bassWindowSamples, bassWindowSamples,
+            segmentedConfidenceTimeline, bassError) &&
+            segmentedConfidenceTimeline.size() == 3 &&
+            segmentedConfidenceTimeline[0].midiNote == 40 &&
+            segmentedConfidenceTimeline[1].midiNote == 43 &&
+            segmentedConfidenceTimeline[2].midiNote == 40 &&
+            segmentedConfidenceTimeline[0].analyzedWindowCount == 2 &&
+            segmentedConfidenceTimeline[1].analyzedWindowCount == 2 &&
+            segmentedConfidenceTimeline[2].analyzedWindowCount == 1;
+        const bool segmentedConfidenceAveragesMatch =
+            segmentedTranscriptionValid &&
+            std::abs(segmentedConfidenceTimeline[0].confidence -
+                     (expectedSegmentConfidences[0] +
+                      expectedSegmentConfidences[1]) * 0.5f) < 1.0e-5f &&
+            std::abs(segmentedConfidenceTimeline[1].confidence -
+                     (expectedSegmentConfidences[2] +
+                      expectedSegmentConfidences[3]) * 0.5f) < 1.0e-5f &&
+            std::abs(segmentedConfidenceTimeline[2].confidence -
+                     expectedSegmentConfidences[4]) < 1.0e-5f;
+        check(segmentedEstimatesValid && segmentedConfidenceAveragesMatch,
+              "bass-event confidence averages reset at note transitions and remain isolated for a repeated pitch");
+
         // Invalid sample rates must be rejected before timestamp calculation,
         // and a failed call must leave the caller's previous timeline intact.
         MonoAnalysisBuffer invalidRateBass = bassSequence;
