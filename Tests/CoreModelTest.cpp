@@ -2326,6 +2326,33 @@ int main() {
               bassTimeline[1].endTimeSeconds <= bassTimeline[2].endTimeSeconds,
               "bass transcription creates an ordered note timeline and merges repeated notes");
 
+        // A one-window passing note between sustained notes must remain visible
+        // in the timeline rather than being smoothed away by neighboring windows.
+        MonoAnalysisBuffer shortTransitionBass;
+        shortTransitionBass.sampleRate = sampleRate;
+        const std::array<int, 3> shortTransitionNotes = {{40, 43, 40}};
+        shortTransitionBass.samples.resize(bassWindowSamples * shortTransitionNotes.size());
+        for (std::size_t segment = 0; segment < shortTransitionNotes.size(); ++segment) {
+            const double frequency = 440.0 * std::pow(
+                2.0, (shortTransitionNotes[segment] - 69) / 12.0);
+            for (std::size_t i = 0; i < bassWindowSamples; ++i) {
+                const double time = static_cast<double>(i) / sampleRate;
+                shortTransitionBass.samples[segment * bassWindowSamples + i] =
+                    static_cast<float>(0.65 * std::sin(
+                        2.0 * 3.141592653589793 * frequency * time));
+            }
+        }
+        std::vector<BassNoteEvent> shortTransitionTimeline;
+        check(transcribeBassNotes(shortTransitionBass, bassWindowSamples,
+                                  bassWindowSamples / 2, shortTransitionTimeline,
+                                  bassError) &&
+              shortTransitionTimeline.size() >= 3 &&
+              shortTransitionTimeline.front().midiNote == 40 &&
+              std::any_of(shortTransitionTimeline.begin(), shortTransitionTimeline.end(),
+                  [](const BassNoteEvent& event) { return event.midiNote == 43; }) &&
+              shortTransitionTimeline.back().midiNote == 40,
+              "bass transcription retains a one-window passing note between sustained notes");
+
         std::vector<BassNoteEvent> overlappedBassTimeline;
         check(transcribeBassNotes(bassSequence, bassWindowSamples,
                                   bassWindowSamples / 2, overlappedBassTimeline,
