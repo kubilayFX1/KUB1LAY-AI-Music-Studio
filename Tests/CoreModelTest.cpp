@@ -2048,6 +2048,21 @@ int main() {
         check(estimateBassPitch(vibratoBass, bass, bassError) && bass.midiNote == 40,
               "bass estimator retains the nearest MIDI note under mild vibrato and stronger upper harmonics");
 
+        // Hard clipping introduces strong odd harmonics, as can happen on
+        // overloaded bass recordings and distorted instrument chains.
+        MonoAnalysisBuffer clippedBass;
+        clippedBass.sampleRate = sampleRate;
+        clippedBass.samples.resize(16384);
+        const double clippedFrequency = 440.0 * std::pow(2.0, (40 - 69) / 12.0);
+        for (std::size_t i = 0; i < clippedBass.samples.size(); ++i) {
+            const double time = static_cast<double>(i) / sampleRate;
+            const double raw = 0.9 * std::sin(
+                2.0 * 3.141592653589793 * clippedFrequency * time);
+            clippedBass.samples[i] = static_cast<float>(std::clamp(raw, -0.35, 0.35));
+        }
+        check(estimateBassPitch(clippedBass, bass, bassError) && bass.midiNote == 40,
+              "bass estimator retains the fundamental in a hard-clipped bass waveform");
+
         MonoAnalysisBuffer highRateBass;
         highRateBass.sampleRate = 48000.0;
         highRateBass.samples.resize(16384);
