@@ -2365,6 +2365,36 @@ int main() {
                        static_cast<double>(unalignedBass.samples.size()) / sampleRate) < 1.0e-9,
               "bass transcription extends its final hop region to a non-hop-aligned clip boundary");
 
+        // Repeated pitches separated by a sufficiently long silent gap must
+        // remain distinct events instead of being merged across the silence.
+        MonoAnalysisBuffer separatedBass;
+        separatedBass.sampleRate = sampleRate;
+        const std::size_t noteRegionSamples = bassWindowSamples * 2;
+        const std::size_t silentRegionSamples = bassWindowSamples * 4;
+        separatedBass.samples.assign(noteRegionSamples + silentRegionSamples +
+                                     noteRegionSamples, 0.0f);
+        const double repeatedBassFrequency =
+            440.0 * std::pow(2.0, (40 - 69) / 12.0);
+        for (std::size_t i = 0; i < noteRegionSamples; ++i) {
+            const double time = static_cast<double>(i) / sampleRate;
+            const float value = static_cast<float>(
+                0.65 * std::sin(2.0 * 3.141592653589793 *
+                                repeatedBassFrequency * time));
+            separatedBass.samples[i] = value;
+            separatedBass.samples[noteRegionSamples + silentRegionSamples + i] =
+                value;
+        }
+        std::vector<BassNoteEvent> separatedBassTimeline;
+        check(transcribeBassNotes(separatedBass, bassWindowSamples,
+                                  bassWindowSamples / 2, separatedBassTimeline,
+                                  bassError) &&
+              separatedBassTimeline.size() == 2 &&
+              separatedBassTimeline[0].midiNote == 40 &&
+              separatedBassTimeline[1].midiNote == 40 &&
+              separatedBassTimeline[0].endTimeSeconds <
+                  separatedBassTimeline[1].startTimeSeconds,
+              "bass transcription keeps identical notes separate across a silent gap");
+
         // Invalid sample rates must be rejected before timestamp calculation,
         // and a failed call must leave the caller's previous timeline intact.
         MonoAnalysisBuffer invalidRateBass = bassSequence;
