@@ -2571,6 +2571,58 @@ int main() {
               analyzedWindowTotals[1] > analyzedWindowTotals[2],
               "smaller bass-analysis hops account for more analyzed windows");
 
+        // A merged event's confidence must equal the arithmetic mean of
+        // the individual analysis-window confidences that contributed to it.
+        MonoAnalysisBuffer confidenceBass;
+        confidenceBass.sampleRate = sampleRate;
+        confidenceBass.samples.resize(bassWindowSamples * 3);
+        const double confidenceFundamental = 440.0 *
+            std::pow(2.0, (40 - 69) / 12.0);
+        for (std::size_t segment = 0; segment < 3; ++segment) {
+            for (std::size_t i = 0; i < bassWindowSamples; ++i) {
+                const double time = static_cast<double>(i) / sampleRate;
+                const double fundamental = 0.55 * std::sin(
+                    2.0 * 3.141592653589793 * confidenceFundamental * time);
+                const double upperHarmonic = segment == 1
+                    ? 0.16 * std::sin(2.0 * 3.141592653589793 *
+                                      confidenceFundamental * 2.0 * time)
+                    : 0.0;
+                confidenceBass.samples[segment * bassWindowSamples + i] =
+                    static_cast<float>(fundamental + upperHarmonic);
+            }
+        }
+        double expectedMergedConfidence = 0.0;
+        bool individualConfidenceValid = true;
+        for (std::size_t segment = 0; segment < 3; ++segment) {
+            MonoAnalysisBuffer individualWindow;
+            individualWindow.sampleRate = sampleRate;
+            const auto begin = confidenceBass.samples.begin() +
+                static_cast<std::ptrdiff_t>(segment * bassWindowSamples);
+            individualWindow.samples.assign(begin, begin +
+                static_cast<std::ptrdiff_t>(bassWindowSamples));
+            BassPitchEstimate individualEstimate;
+            const bool estimated = estimateBassPitch(
+                individualWindow, individualEstimate, bassError);
+            individualConfidenceValid = individualConfidenceValid &&
+                estimated && individualEstimate.midiNote == 40 &&
+                std::isfinite(individualEstimate.confidence) &&
+                individualEstimate.confidence >= 0.0f &&
+                individualEstimate.confidence <= 1.0f;
+            if (estimated)
+                expectedMergedConfidence += individualEstimate.confidence / 3.0;
+        }
+        std::vector<BassNoteEvent> mergedConfidenceTimeline;
+        const bool mergedConfidenceValid = transcribeBassNotes(
+            confidenceBass, bassWindowSamples, bassWindowSamples,
+            mergedConfidenceTimeline, bassError) &&
+            mergedConfidenceTimeline.size() == 1 &&
+            mergedConfidenceTimeline.front().midiNote == 40 &&
+            mergedConfidenceTimeline.front().analyzedWindowCount == 3 &&
+            std::abs(mergedConfidenceTimeline.front().confidence -
+                     expectedMergedConfidence) < 1.0e-5;
+        check(individualConfidenceValid && mergedConfidenceValid,
+              "merged bass-event confidence equals the mean of its contributing window confidences");
+
         // Invalid sample rates must be rejected before timestamp calculation,
         // and a failed call must leave the caller's previous timeline intact.
         MonoAnalysisBuffer invalidRateBass = bassSequence;
