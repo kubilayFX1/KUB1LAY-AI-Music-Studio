@@ -2687,6 +2687,66 @@ int main() {
         check(segmentedEstimatesValid && segmentedConfidenceAveragesMatch,
               "bass-event confidence averages reset at note transitions and remain isolated for a repeated pitch");
 
+        // A long sustained note must retain one event, count every contributing
+        // window, and keep its confidence equal to the mean of those windows.
+        constexpr std::size_t sustainedWindowCount = 16;
+        MonoAnalysisBuffer sustainedConfidenceBass;
+        sustainedConfidenceBass.sampleRate = sampleRate;
+        sustainedConfidenceBass.samples.resize(
+            bassWindowSamples * sustainedWindowCount);
+        const double sustainedFrequency = 440.0 *
+            std::pow(2.0, (40 - 69) / 12.0);
+        double expectedSustainedConfidence = 0.0;
+        bool sustainedWindowEstimatesValid = true;
+        for (std::size_t segment = 0;
+             segment < sustainedWindowCount; ++segment) {
+            MonoAnalysisBuffer individualWindow;
+            individualWindow.sampleRate = sampleRate;
+            individualWindow.samples.resize(bassWindowSamples);
+            for (std::size_t i = 0; i < bassWindowSamples; ++i) {
+                const std::size_t absoluteSample =
+                    segment * bassWindowSamples + i;
+                const double time = static_cast<double>(absoluteSample) /
+                                    sampleRate;
+                const double fundamental = 0.55 * std::sin(
+                    2.0 * 3.141592653589793 * sustainedFrequency * time);
+                const double harmonic = segment % 4 == 1
+                    ? 0.14 * std::sin(2.0 * 3.141592653589793 *
+                                      sustainedFrequency * 2.0 * time)
+                    : 0.0;
+                const float sample = static_cast<float>(fundamental + harmonic);
+                sustainedConfidenceBass.samples[absoluteSample] = sample;
+                individualWindow.samples[i] = sample;
+            }
+            BassPitchEstimate estimate;
+            const bool estimated = estimateBassPitch(
+                individualWindow, estimate, bassError);
+            sustainedWindowEstimatesValid =
+                sustainedWindowEstimatesValid && estimated &&
+                estimate.midiNote == 40 &&
+                std::isfinite(estimate.confidence) &&
+                estimate.confidence >= 0.0f && estimate.confidence <= 1.0f;
+            if (estimated)
+                expectedSustainedConfidence +=
+                    estimate.confidence / static_cast<double>(sustainedWindowCount);
+        }
+
+        std::vector<BassNoteEvent> sustainedConfidenceTimeline;
+        const bool sustainedTranscriptionValid = transcribeBassNotes(
+            sustainedConfidenceBass, bassWindowSamples, bassWindowSamples,
+            sustainedConfidenceTimeline, bassError) &&
+            sustainedConfidenceTimeline.size() == 1 &&
+            sustainedConfidenceTimeline.front().midiNote == 40 &&
+            sustainedConfidenceTimeline.front().analyzedWindowCount ==
+                sustainedWindowCount &&
+            std::isfinite(sustainedConfidenceTimeline.front().confidence) &&
+            sustainedConfidenceTimeline.front().confidence >= 0.0f &&
+            sustainedConfidenceTimeline.front().confidence <= 1.0f &&
+            std::abs(sustainedConfidenceTimeline.front().confidence -
+                     expectedSustainedConfidence) < 1.0e-5;
+        check(sustainedWindowEstimatesValid && sustainedTranscriptionValid,
+              "long sustained bass events preserve all contributing windows and their mean confidence");
+
         // Invalid sample rates must be rejected before timestamp calculation,
         // and a failed call must leave the caller's previous timeline intact.
         MonoAnalysisBuffer invalidRateBass = bassSequence;
