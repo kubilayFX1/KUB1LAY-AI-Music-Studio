@@ -2353,6 +2353,27 @@ int main() {
               shortTransitionTimeline.back().midiNote == 40,
               "bass transcription retains a one-window passing note between sustained notes");
 
+        // Repeat the short passing-note check with progressively smaller hop
+        // sizes. A denser analysis grid must not erase or reorder the transition.
+        const std::array<std::size_t, 3> shortTransitionHopSizes = {{
+            bassWindowSamples / 4,
+            bassWindowSamples / 3,
+            bassWindowSamples / 2
+        }};
+        for (const auto hopSize : shortTransitionHopSizes) {
+            std::vector<BassNoteEvent> hopSizeTimeline;
+            const bool transcribed = transcribeBassNotes(
+                shortTransitionBass, bassWindowSamples, hopSize,
+                hopSizeTimeline, bassError);
+            check(transcribed &&
+                  hopSizeTimeline.size() >= 3 &&
+                  hopSizeTimeline.front().midiNote == 40 &&
+                  std::any_of(hopSizeTimeline.begin(), hopSizeTimeline.end(),
+                      [](const BassNoteEvent& event) { return event.midiNote == 43; }) &&
+                  hopSizeTimeline.back().midiNote == 40,
+                  "short bass passing note remains ordered across multiple hop sizes");
+        }
+
         std::vector<BassNoteEvent> overlappedBassTimeline;
         check(transcribeBassNotes(bassSequence, bassWindowSamples,
                                   bassWindowSamples / 2, overlappedBassTimeline,
