@@ -1099,4 +1099,68 @@ bool estimateBassPitch(const MonoAnalysisBuffer& source,
     return true;
 }
 
+
+bool transcribeBassNotes(const MonoAnalysisBuffer& source,
+                         std::size_t windowSizeSamples,
+                         std::size_t hopSizeSamples,
+                         std::vector<BassNoteEvent>& destination,
+                         std::string& error) {
+    if (windowSizeSamples < 4096 || hopSizeSamples == 0 ||
+        hopSizeSamples > windowSizeSamples) {
+        error = "Bass transcription requires a window of at least 4096 samples and a hop between 1 and the window size.";
+        return false;
+    }
+    if (source.samples.size() < windowSizeSamples) {
+        error = "Bass transcription input is shorter than one complete analysis window.";
+        return false;
+    }
+    for (const float sample : source.samples) {
+        if (!std::isfinite(sample)) {
+            error = "Bass transcription input contains a non-finite sample.";
+            return false;
+        }
+    }
+
+    std::vector<BassNoteEvent> candidate;
+    BassPitchEstimate pitch;
+    std::string pitchError;
+    for (std::size_t start = 0;
+         start <= source.samples.size() - windowSizeSamples;
+         start += hopSizeSamples) {
+        MonoAnalysisBuffer window;
+        window.sampleRate = source.sampleRate;
+        window.samples.assign(source.samples.begin() + static_cast<std::ptrdiff_t>(start),
+                               source.samples.begin() + static_cast<std::ptrdiff_t>(
+                                   start + windowSizeSamples));
+        if (!estimateBassPitch(window, pitch, pitchError))
+            continue;
+
+        const double startSeconds = static_cast<double>(start) / source.sampleRate;
+        const double endSeconds = static_cast<double>(start + windowSizeSamples) /
+                                  source.sampleRate;
+        if (!candidate.empty() && candidate.back().midiNote == pitch.midiNote &&
+            startSeconds <= candidate.back().endTimeSeconds + 1.0e-9) {
+            auto& event = candidate.back();
+            const double previousWeight = static_cast<double>(event.analyzedWindowCount);
+            event.confidence = static_cast<float>(
+                (event.confidence * previousWeight + pitch.confidence) /
+                (previousWeight + 1.0));
+            event.endTimeSeconds = std::max(event.endTimeSeconds, endSeconds);
+            ++event.analyzedWindowCount;
+        } else {
+            candidate.push_back(BassNoteEvent{
+                startSeconds, endSeconds, pitch.midiNote, pitch.confidence, 1
+            });
+        }
+    }
+
+    if (candidate.empty()) {
+        error = "Bass transcription found no sufficiently strong notes in the supported bass register.";
+        return false;
+    }
+    destination = std::move(candidate);
+    error.clear();
+    return true;
+}
+
 } // namespace kubilay::analysis

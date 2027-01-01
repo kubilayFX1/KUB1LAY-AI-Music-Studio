@@ -193,4 +193,21 @@ bool estimateBassPitch(const MonoAnalysisBuffer& source,
                        BassPitchEstimate& destination,
                        std::string& error);
 
+
+struct BassNoteEvent {
+    double startTimeSeconds = 0.0;
+    double endTimeSeconds = 0.0;
+    int midiNote = 0;
+    float confidence = 0.0f;
+    std::size_t analyzedWindowCount = 0;
+};
+
+// Produces a time-ordered bass-note timeline from fixed analysis windows.
+// Consecutive windows with the same MIDI note are merged into one event.
+bool transcribeBassNotes(const MonoAnalysisBuffer& source,
+                         std::size_t windowSizeSamples,
+                         std::size_t hopSizeSamples,
+                         std::vector<BassNoteEvent>& destination,
+                         std::string& error);
+
 } // namespace kubilay::analysis

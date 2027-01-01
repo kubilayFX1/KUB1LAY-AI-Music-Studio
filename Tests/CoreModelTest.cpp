@@ -2296,6 +2296,35 @@ int main() {
         check(estimateBassPitch(transientBass, bass, bassError) &&
               bass.midiNote == 40,
               "bass estimator favors a sustained bass note over a brief stronger low-frequency transient");
+
+
+        // A changing bass line should produce separate events and merge repeated notes.
+        MonoAnalysisBuffer bassSequence;
+        bassSequence.sampleRate = sampleRate;
+        constexpr std::size_t bassWindowSamples = 22050;
+        const std::array<int, 4> bassSequenceNotes = {{40, 43, 43, 40}};
+        bassSequence.samples.resize(bassWindowSamples * bassSequenceNotes.size());
+        for (std::size_t segment = 0; segment < bassSequenceNotes.size(); ++segment) {
+            const double frequency = 440.0 * std::pow(
+                2.0, (bassSequenceNotes[segment] - 69) / 12.0);
+            for (std::size_t i = 0; i < bassWindowSamples; ++i) {
+                const double time = static_cast<double>(i) / sampleRate;
+                bassSequence.samples[segment * bassWindowSamples + i] =
+                    static_cast<float>(0.65 * std::sin(2.0 * 3.141592653589793 *
+                                                       frequency * time));
+            }
+        }
+        std::vector<BassNoteEvent> bassTimeline;
+        check(transcribeBassNotes(bassSequence, bassWindowSamples, bassWindowSamples,
+                                  bassTimeline, bassError) &&
+              bassTimeline.size() == 3 &&
+              bassTimeline[0].midiNote == 40 &&
+              bassTimeline[1].midiNote == 43 &&
+              bassTimeline[1].analyzedWindowCount == 2 &&
+              bassTimeline[2].midiNote == 40 &&
+              bassTimeline[0].startTimeSeconds < bassTimeline[1].startTimeSeconds &&
+              bassTimeline[1].endTimeSeconds <= bassTimeline[2].endTimeSeconds,
+              "bass transcription creates an ordered note timeline and merges repeated notes");
     }
 
     if (failures != 0) {
