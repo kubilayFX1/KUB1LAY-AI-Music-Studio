@@ -2855,6 +2855,57 @@ int main() {
         check(amplitudeWindowEstimatesValid && amplitudeVariedTimelineValid,
               "sustained bass events remain merged and average confidence correctly across changing amplitudes");
 
+        // The same amplitude-envelope variation must remain stable when
+        // analysis windows overlap at different hop sizes.
+        const std::array<std::size_t, 3> amplitudeVariedHopSizes = {{
+            bassWindowSamples / 4,
+            bassWindowSamples / 3,
+            bassWindowSamples / 2
+        }};
+        for (const auto hopSize : amplitudeVariedHopSizes) {
+            const std::size_t expectedWindowCount =
+                1 + (amplitudeVariedBass.samples.size() - bassWindowSamples) /
+                    hopSize;
+            double expectedOverlappedConfidence = 0.0;
+            bool overlappedWindowEstimatesValid = true;
+            for (std::size_t windowIndex = 0;
+                 windowIndex < expectedWindowCount; ++windowIndex) {
+                MonoAnalysisBuffer individualWindow;
+                individualWindow.sampleRate = sampleRate;
+                const auto begin = amplitudeVariedBass.samples.begin() +
+                    static_cast<std::ptrdiff_t>(windowIndex * hopSize);
+                individualWindow.samples.assign(
+                    begin, begin + static_cast<std::ptrdiff_t>(bassWindowSamples));
+                BassPitchEstimate estimate;
+                const bool estimated = estimateBassPitch(
+                    individualWindow, estimate, bassError);
+                overlappedWindowEstimatesValid =
+                    overlappedWindowEstimatesValid && estimated &&
+                    estimate.midiNote == 40 &&
+                    std::isfinite(estimate.confidence) &&
+                    estimate.confidence >= 0.0f && estimate.confidence <= 1.0f;
+                if (estimated)
+                    expectedOverlappedConfidence += estimate.confidence /
+                        static_cast<double>(expectedWindowCount);
+            }
+
+            std::vector<BassNoteEvent> overlappedAmplitudeTimeline;
+            const bool overlappedAmplitudeValid = transcribeBassNotes(
+                amplitudeVariedBass, bassWindowSamples, hopSize,
+                overlappedAmplitudeTimeline, bassError) &&
+                overlappedAmplitudeTimeline.size() == 1 &&
+                overlappedAmplitudeTimeline.front().midiNote == 40 &&
+                overlappedAmplitudeTimeline.front().analyzedWindowCount ==
+                    expectedWindowCount &&
+                std::isfinite(overlappedAmplitudeTimeline.front().confidence) &&
+                overlappedAmplitudeTimeline.front().confidence >= 0.0f &&
+                overlappedAmplitudeTimeline.front().confidence <= 1.0f &&
+                std::abs(overlappedAmplitudeTimeline.front().confidence -
+                         expectedOverlappedConfidence) < 1.0e-5;
+            check(overlappedWindowEstimatesValid && overlappedAmplitudeValid,
+                  "amplitude-varied sustained bass confidence and window accounting remain exact across overlapping hop sizes");
+        }
+
         // Invalid sample rates must be rejected before timestamp calculation,
         // and a failed call must leave the caller's previous timeline intact.
         MonoAnalysisBuffer invalidRateBass = bassSequence;
