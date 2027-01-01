@@ -2326,6 +2326,24 @@ int main() {
               bassTimeline[1].endTimeSeconds <= bassTimeline[2].endTimeSeconds,
               "bass transcription creates an ordered note timeline and merges repeated notes");
 
+        std::vector<BassNoteEvent> overlappedBassTimeline;
+        check(transcribeBassNotes(bassSequence, bassWindowSamples,
+                                  bassWindowSamples / 2, overlappedBassTimeline,
+                                  bassError) &&
+              !overlappedBassTimeline.empty() &&
+              overlappedBassTimeline.front().startTimeSeconds == 0.0 &&
+              std::abs(overlappedBassTimeline.back().endTimeSeconds -
+                       static_cast<double>(bassSequence.samples.size()) / sampleRate) < 1.0e-9 &&
+              std::all_of(overlappedBassTimeline.begin(), overlappedBassTimeline.end(),
+                  [](const BassNoteEvent& event) {
+                      return event.startTimeSeconds <= event.endTimeSeconds;
+                  }) &&
+              std::adjacent_find(overlappedBassTimeline.begin(), overlappedBassTimeline.end(),
+                  [](const BassNoteEvent& left, const BassNoteEvent& right) {
+                      return left.endTimeSeconds > right.startTimeSeconds + 1.0e-9;
+                  }) == overlappedBassTimeline.end(),
+              "overlapping bass analysis windows produce non-overlapping hop-aligned event regions");
+
         // Invalid sample rates must be rejected before timestamp calculation,
         // and a failed call must leave the caller's previous timeline intact.
         MonoAnalysisBuffer invalidRateBass = bassSequence;
