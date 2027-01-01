@@ -2028,6 +2028,26 @@ int main() {
         check(estimateBassPitch(noisyBass, bass, bassError) && bass.midiNote == 40,
               "bass estimator preserves the fundamental in the presence of moderate inharmonic interference");
 
+        // Real bass performances are rarely perfectly static: verify that mild
+        // musical vibrato and a stronger second harmonic do not shift the note.
+        MonoAnalysisBuffer vibratoBass;
+        vibratoBass.sampleRate = sampleRate;
+        vibratoBass.samples.resize(16384);
+        const double vibratoFrequency = 440.0 * std::pow(2.0, (40 - 69) / 12.0);
+        const double vibratoDepthRadians = vibratoFrequency *
+            (std::pow(2.0, 15.0 / 1200.0) - 1.0) / 5.0;
+        for (std::size_t i = 0; i < vibratoBass.samples.size(); ++i) {
+            const double time = static_cast<double>(i) / sampleRate;
+            const double phase = 2.0 * 3.141592653589793 * vibratoFrequency * time +
+                vibratoDepthRadians * std::sin(2.0 * 3.141592653589793 * 5.0 * time);
+            vibratoBass.samples[i] = static_cast<float>(
+                0.45 * std::sin(phase) +
+                0.62 * std::sin(2.0 * phase) +
+                0.12 * std::sin(3.0 * phase));
+        }
+        check(estimateBassPitch(vibratoBass, bass, bassError) && bass.midiNote == 40,
+              "bass estimator retains the nearest MIDI note under mild vibrato and stronger upper harmonics");
+
         MonoAnalysisBuffer highRateBass;
         highRateBass.sampleRate = 48000.0;
         highRateBass.samples.resize(16384);
