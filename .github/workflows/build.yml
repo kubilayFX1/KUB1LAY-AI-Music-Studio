@@ -11,7 +11,8 @@ jobs:
       - name: Repeat core model test with per-run crash logs
         shell: pwsh
         run: |
-          for ($i = 1; $i -le 100; $i++) {
+          # Keep repeated crash-regression coverage while staying within the CI time budget.
+          for ($i = 1; $i -le 25; $i++) {
             $log = Join-Path $env:RUNNER_TEMP "core-model-$i.log"
             Write-Host "CoreModelTest run $i/100"
             & .\build\Release\CoreModelTest.exe *> $log

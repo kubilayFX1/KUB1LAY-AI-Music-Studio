@@ -3041,6 +3041,44 @@ int main() {
         check(rampedNoisyBassValid,
               "low-level noise does not fragment a gradually ramped sustained bass note across hop sizes");
 
+        // A brief amplitude dip should not split a sustained bass note.
+        MonoAnalysisBuffer dippedBass;
+        dippedBass.sampleRate = sampleRate;
+        dippedBass.samples.resize(bassWindowSamples * 8);
+        const std::size_t dipStart = dippedBass.samples.size() / 2;
+        const std::size_t dipLength = static_cast<std::size_t>(sampleRate * 0.04);
+        for (std::size_t i = 0; i < dippedBass.samples.size(); ++i) {
+            const double time = static_cast<double>(i) / sampleRate;
+            const bool insideDip = i >= dipStart && i < dipStart + dipLength;
+            const double amplitude = insideDip ? 0.035 : 0.58;
+            dippedBass.samples[i] = static_cast<float>(
+                amplitude * std::sin(
+                    2.0 * 3.141592653589793 * sustainedFrequency * time));
+        }
+
+        bool briefDipValid = true;
+        const std::array<std::size_t, 3> briefDipHopSizes = {{
+            bassWindowSamples / 4,
+            bassWindowSamples / 3,
+            bassWindowSamples / 2
+        }};
+        for (const auto hopSize : briefDipHopSizes) {
+            const std::size_t expectedWindowCount =
+                1 + (dippedBass.samples.size() - bassWindowSamples) / hopSize;
+            std::vector<BassNoteEvent> dipTimeline;
+            const bool timelineValid = transcribeBassNotes(
+                dippedBass, bassWindowSamples, hopSize, dipTimeline, bassError) &&
+                dipTimeline.size() == 1 &&
+                dipTimeline.front().midiNote == 40 &&
+                dipTimeline.front().analyzedWindowCount == expectedWindowCount &&
+                std::isfinite(dipTimeline.front().confidence) &&
+                dipTimeline.front().confidence >= 0.0f &&
+                dipTimeline.front().confidence <= 1.0f;
+            briefDipValid = briefDipValid && timelineValid;
+        }
+        check(briefDipValid,
+              "a brief amplitude dip does not split a sustained bass note across hop sizes");
+
         // Invalid sample rates must be rejected before timestamp calculation,
         // and a failed call must leave the caller's previous timeline intact.
         MonoAnalysisBuffer invalidRateBass = bassSequence;
