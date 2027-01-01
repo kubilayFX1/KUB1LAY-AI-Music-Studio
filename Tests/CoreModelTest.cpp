@@ -2325,6 +2325,29 @@ int main() {
               bassTimeline[0].startTimeSeconds < bassTimeline[1].startTimeSeconds &&
               bassTimeline[1].endTimeSeconds <= bassTimeline[2].endTimeSeconds,
               "bass transcription creates an ordered note timeline and merges repeated notes");
+
+        // Invalid sample rates must be rejected before timestamp calculation,
+        // and a failed call must leave the caller's previous timeline intact.
+        MonoAnalysisBuffer invalidRateBass = bassSequence;
+        invalidRateBass.sampleRate = 0.0;
+        std::vector<BassNoteEvent> preservedBassTimeline = {{
+            1.0, 2.0, 45, 0.75f, 2
+        }};
+        check(!transcribeBassNotes(invalidRateBass, bassWindowSamples,
+                                   bassWindowSamples, preservedBassTimeline, bassError) &&
+              preservedBassTimeline.size() == 1 &&
+              preservedBassTimeline.front().midiNote == 45 &&
+              preservedBassTimeline.front().startTimeSeconds == 1.0,
+              "bass transcription rejects an invalid sample rate without modifying the destination");
+
+        MonoAnalysisBuffer nonFiniteBass = bassSequence;
+        nonFiniteBass.samples[bassWindowSamples] =
+            std::numeric_limits<float>::quiet_NaN();
+        check(!transcribeBassNotes(nonFiniteBass, bassWindowSamples,
+                                   bassWindowSamples, preservedBassTimeline, bassError) &&
+              preservedBassTimeline.size() == 1 &&
+              preservedBassTimeline.front().midiNote == 45,
+              "bass transcription rejects non-finite samples transactionally");
     }
 
     if (failures != 0) {

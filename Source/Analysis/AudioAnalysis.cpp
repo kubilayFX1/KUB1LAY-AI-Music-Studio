@@ -1105,6 +1105,11 @@ bool transcribeBassNotes(const MonoAnalysisBuffer& source,
                          std::size_t hopSizeSamples,
                          std::vector<BassNoteEvent>& destination,
                          std::string& error) {
+    if (!std::isfinite(source.sampleRate) || source.sampleRate < 4000.0 ||
+        source.sampleRate > 768000.0) {
+        error = "Bass transcription requires a sample rate between 4000 and 768000 Hz.";
+        return false;
+    }
     if (windowSizeSamples < 4096 || hopSizeSamples == 0 ||
         hopSizeSamples > windowSizeSamples) {
         error = "Bass transcription requires a window of at least 4096 samples and a hop between 1 and the window size.";
