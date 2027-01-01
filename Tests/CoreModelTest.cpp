@@ -3125,6 +3125,52 @@ int main() {
         check(dipSweepValid,
               "sustained bass remains one event for short amplitude dips at different positions and durations");
 
+        // Multiple separated short dips must not fragment one sustained bass note.
+        MonoAnalysisBuffer repeatedDipBass;
+        repeatedDipBass.sampleRate = sampleRate;
+        repeatedDipBass.samples.resize(bassWindowSamples * 8);
+        const std::array<double, 3> repeatedDipPositions = {{0.18, 0.47, 0.76}};
+        const std::array<double, 3> repeatedDipDurations = {{0.025, 0.045, 0.03}};
+        for (std::size_t i = 0; i < repeatedDipBass.samples.size(); ++i) {
+            const double time = static_cast<double>(i) / sampleRate;
+            bool insideDip = false;
+            for (std::size_t dipIndex = 0;
+                 dipIndex < repeatedDipPositions.size(); ++dipIndex) {
+                const std::size_t dipBegin = static_cast<std::size_t>(
+                    static_cast<double>(repeatedDipBass.samples.size()) *
+                    repeatedDipPositions[dipIndex]);
+                const std::size_t dipLength = static_cast<std::size_t>(
+                    sampleRate * repeatedDipDurations[dipIndex]);
+                insideDip = insideDip ||
+                    (i >= dipBegin && i < dipBegin + dipLength);
+            }
+            const double amplitude = insideDip ? 0.035 : 0.58;
+            repeatedDipBass.samples[i] = static_cast<float>(
+                amplitude * std::sin(
+                    2.0 * 3.141592653589793 * sustainedFrequency * time));
+        }
+
+        bool repeatedDipsValid = true;
+        for (const auto hopSize : briefDipHopSizes) {
+            const std::size_t expectedWindowCount =
+                1 + (repeatedDipBass.samples.size() - bassWindowSamples) /
+                    hopSize;
+            std::vector<BassNoteEvent> repeatedDipTimeline;
+            const bool timelineValid = transcribeBassNotes(
+                repeatedDipBass, bassWindowSamples, hopSize,
+                repeatedDipTimeline, bassError) &&
+                repeatedDipTimeline.size() == 1 &&
+                repeatedDipTimeline.front().midiNote == 40 &&
+                repeatedDipTimeline.front().analyzedWindowCount ==
+                    expectedWindowCount &&
+                std::isfinite(repeatedDipTimeline.front().confidence) &&
+                repeatedDipTimeline.front().confidence >= 0.0f &&
+                repeatedDipTimeline.front().confidence <= 1.0f;
+            repeatedDipsValid = repeatedDipsValid && timelineValid;
+        }
+        check(repeatedDipsValid,
+              "multiple separated short amplitude dips do not fragment one sustained bass note across hop sizes");
+
         // Invalid sample rates must be rejected before timestamp calculation,
         // and a failed call must leave the caller's previous timeline intact.
         MonoAnalysisBuffer invalidRateBass = bassSequence;
