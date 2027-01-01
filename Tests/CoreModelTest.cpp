@@ -2344,6 +2344,27 @@ int main() {
                   }) == overlappedBassTimeline.end(),
               "overlapping bass analysis windows produce non-overlapping hop-aligned event regions");
 
+        // The final complete window must own the remaining clip tail even when
+        // the source length is not an exact multiple of the hop size.
+        MonoAnalysisBuffer unalignedBass = bassSequence;
+        const double finalBassFrequency = 440.0 * std::pow(2.0, (40 - 69) / 12.0);
+        const std::size_t extraTailSamples = bassWindowSamples / 7;
+        const std::size_t originalSampleCount = unalignedBass.samples.size();
+        unalignedBass.samples.resize(originalSampleCount + extraTailSamples);
+        for (std::size_t i = originalSampleCount; i < unalignedBass.samples.size(); ++i) {
+            const double time = static_cast<double>(i) / sampleRate;
+            unalignedBass.samples[i] = static_cast<float>(
+                0.65 * std::sin(2.0 * 3.141592653589793 * finalBassFrequency * time));
+        }
+        std::vector<BassNoteEvent> unalignedBassTimeline;
+        check(transcribeBassNotes(unalignedBass, bassWindowSamples,
+                                  bassWindowSamples / 2, unalignedBassTimeline,
+                                  bassError) &&
+              !unalignedBassTimeline.empty() &&
+              std::abs(unalignedBassTimeline.back().endTimeSeconds -
+                       static_cast<double>(unalignedBass.samples.size()) / sampleRate) < 1.0e-9,
+              "bass transcription extends its final hop region to a non-hop-aligned clip boundary");
+
         // Invalid sample rates must be rejected before timestamp calculation,
         // and a failed call must leave the caller's previous timeline intact.
         MonoAnalysisBuffer invalidRateBass = bassSequence;

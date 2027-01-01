@@ -1129,9 +1129,12 @@ bool transcribeBassNotes(const MonoAnalysisBuffer& source,
     std::vector<BassNoteEvent> candidate;
     BassPitchEstimate pitch;
     std::string pitchError;
-    for (std::size_t start = 0;
-         start <= source.samples.size() - windowSizeSamples;
-         start += hopSizeSamples) {
+    const std::size_t windowCount =
+        1 + (source.samples.size() - windowSizeSamples) / hopSizeSamples;
+    const double clipDuration = static_cast<double>(source.samples.size()) /
+                                source.sampleRate;
+    for (std::size_t windowIndex = 0; windowIndex < windowCount; ++windowIndex) {
+        const std::size_t start = windowIndex * hopSizeSamples;
         MonoAnalysisBuffer window;
         window.sampleRate = source.sampleRate;
         window.samples.assign(source.samples.begin() + static_cast<std::ptrdiff_t>(start),
@@ -1141,16 +1144,14 @@ bool transcribeBassNotes(const MonoAnalysisBuffer& source,
             continue;
 
         // Assign each overlapping analysis window to its hop-sized time region.
-        // Extend the first and final regions to the audio clip boundaries.
-        const double clipDuration = static_cast<double>(source.samples.size()) /
-                                    source.sampleRate;
+        // Extend the first and final regions to the exact audio clip boundaries.
         const double windowCenter = static_cast<double>(start) +
                                     static_cast<double>(windowSizeSamples) * 0.5;
         const double halfHop = static_cast<double>(hopSizeSamples) * 0.5;
-        const double startSeconds = start == 0
+        const double startSeconds = windowIndex == 0
             ? 0.0
             : (windowCenter - halfHop) / source.sampleRate;
-        const double endSeconds = start + windowSizeSamples >= source.samples.size()
+        const double endSeconds = windowIndex + 1 == windowCount
             ? clipDuration
             : (windowCenter + halfHop) / source.sampleRate;
         if (!candidate.empty() && candidate.back().midiNote == pitch.midiNote &&
