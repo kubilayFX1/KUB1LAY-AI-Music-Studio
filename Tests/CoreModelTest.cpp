@@ -2971,6 +2971,76 @@ int main() {
         check(rampedAmplitudeValid,
               "gradually changing bass amplitude remains one event with exact confidence averaging across hop sizes");
 
+        // A gentle noise floor must not fragment a sustained bass note
+        // while its amplitude ramps gradually.
+        MonoAnalysisBuffer rampedNoisyBass;
+        rampedNoisyBass.sampleRate = sampleRate;
+        rampedNoisyBass.samples.resize(bassWindowSamples * 8);
+        std::uint32_t noiseState = 0x13579BDFu;
+        for (std::size_t i = 0; i < rampedNoisyBass.samples.size(); ++i) {
+            const double progress =
+                static_cast<double>(i) /
+                static_cast<double>(rampedNoisyBass.samples.size() - 1);
+            const double amplitude = 0.24 + 0.56 * progress;
+            const double time = static_cast<double>(i) / sampleRate;
+            noiseState = noiseState * 1664525u + 1013904223u;
+            const double noise =
+                (static_cast<double>((noiseState >> 8) & 0xFFFFu) / 32767.5 -
+                 1.0) * 0.003;
+            const double bass = amplitude *
+                std::sin(2.0 * 3.141592653589793 * sustainedFrequency * time);
+            rampedNoisyBass.samples[i] = static_cast<float>(bass + noise);
+        }
+
+        bool rampedNoisyBassValid = true;
+        const std::array<std::size_t, 3> noisyRampHopSizes = {{
+            bassWindowSamples / 4,
+            bassWindowSamples / 3,
+            bassWindowSamples / 2
+        }};
+        for (const auto hopSize : noisyRampHopSizes) {
+            const std::size_t expectedWindowCount =
+                1 + (rampedNoisyBass.samples.size() - bassWindowSamples) /
+                    hopSize;
+            double expectedConfidence = 0.0;
+            bool individualEstimatesValid = true;
+            for (std::size_t windowIndex = 0;
+                 windowIndex < expectedWindowCount; ++windowIndex) {
+                MonoAnalysisBuffer window;
+                window.sampleRate = sampleRate;
+                const auto begin = rampedNoisyBass.samples.begin() +
+                    static_cast<std::ptrdiff_t>(windowIndex * hopSize);
+                window.samples.assign(
+                    begin, begin + static_cast<std::ptrdiff_t>(bassWindowSamples));
+                BassPitchEstimate estimate;
+                const bool estimated = estimateBassPitch(window, estimate, bassError);
+                individualEstimatesValid = individualEstimatesValid && estimated &&
+                    estimate.midiNote == 40 &&
+                    std::isfinite(estimate.confidence) &&
+                    estimate.confidence >= 0.0f && estimate.confidence <= 1.0f;
+                if (estimated)
+                    expectedConfidence += estimate.confidence /
+                        static_cast<double>(expectedWindowCount);
+            }
+
+            std::vector<BassNoteEvent> noisyRampTimeline;
+            const bool timelineValid = transcribeBassNotes(
+                rampedNoisyBass, bassWindowSamples, hopSize,
+                noisyRampTimeline, bassError) &&
+                noisyRampTimeline.size() == 1 &&
+                noisyRampTimeline.front().midiNote == 40 &&
+                noisyRampTimeline.front().analyzedWindowCount == expectedWindowCount &&
+                std::isfinite(noisyRampTimeline.front().confidence) &&
+                noisyRampTimeline.front().confidence >= 0.0f &&
+                noisyRampTimeline.front().confidence <= 1.0f &&
+                std::abs(noisyRampTimeline.front().confidence - expectedConfidence) <
+                    1.0e-5;
+            rampedNoisyBassValid =
+                rampedNoisyBassValid && individualEstimatesValid && timelineValid;
+        }
+        check(rampedNoisyBassValid,
+              "low-level noise does not fragment a gradually ramped sustained bass note across hop sizes");
+
         // Invalid sample rates must be rejected before timestamp calculation,
         // and a failed call must leave the caller's previous timeline intact.
         MonoAnalysisBuffer invalidRateBass = bassSequence;
