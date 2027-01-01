@@ -2747,6 +2747,57 @@ int main() {
         check(sustainedWindowEstimatesValid && sustainedTranscriptionValid,
               "long sustained bass events preserve all contributing windows and their mean confidence");
 
+        // Long sustained notes must keep event and confidence accounting stable
+        // when overlapping analysis windows use progressively smaller hop sizes.
+        const std::array<std::size_t, 3> sustainedHopSizes = {{
+            bassWindowSamples / 4,
+            bassWindowSamples / 3,
+            bassWindowSamples / 2
+        }};
+        for (const auto hopSize : sustainedHopSizes) {
+            const std::size_t expectedWindowCount =
+                1 + (sustainedConfidenceBass.samples.size() - bassWindowSamples) /
+                    hopSize;
+            double expectedHopConfidence = 0.0;
+            bool individualHopEstimatesValid = true;
+            for (std::size_t windowIndex = 0;
+                 windowIndex < expectedWindowCount; ++windowIndex) {
+                MonoAnalysisBuffer individualWindow;
+                individualWindow.sampleRate = sampleRate;
+                const auto begin = sustainedConfidenceBass.samples.begin() +
+                    static_cast<std::ptrdiff_t>(windowIndex * hopSize);
+                individualWindow.samples.assign(
+                    begin, begin + static_cast<std::ptrdiff_t>(bassWindowSamples));
+                BassPitchEstimate estimate;
+                const bool estimated = estimateBassPitch(
+                    individualWindow, estimate, bassError);
+                individualHopEstimatesValid =
+                    individualHopEstimatesValid && estimated &&
+                    estimate.midiNote == 40 &&
+                    std::isfinite(estimate.confidence) &&
+                    estimate.confidence >= 0.0f && estimate.confidence <= 1.0f;
+                if (estimated)
+                    expectedHopConfidence += estimate.confidence /
+                        static_cast<double>(expectedWindowCount);
+            }
+
+            std::vector<BassNoteEvent> hopTimeline;
+            const bool transcribed = transcribeBassNotes(
+                sustainedConfidenceBass, bassWindowSamples, hopSize,
+                hopTimeline, bassError);
+            const bool validHopTimeline = transcribed &&
+                hopTimeline.size() == 1 &&
+                hopTimeline.front().midiNote == 40 &&
+                hopTimeline.front().analyzedWindowCount == expectedWindowCount &&
+                std::isfinite(hopTimeline.front().confidence) &&
+                hopTimeline.front().confidence >= 0.0f &&
+                hopTimeline.front().confidence <= 1.0f &&
+                std::abs(hopTimeline.front().confidence -
+                         expectedHopConfidence) < 1.0e-5;
+            check(individualHopEstimatesValid && validHopTimeline,
+                  "long sustained bass event count and mean confidence remain exact across overlapping hop sizes");
+        }
+
         // Invalid sample rates must be rejected before timestamp calculation,
         // and a failed call must leave the caller's previous timeline intact.
         MonoAnalysisBuffer invalidRateBass = bassSequence;
