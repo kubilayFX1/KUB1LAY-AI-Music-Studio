@@ -2529,6 +2529,48 @@ int main() {
                   static_cast<double>(bassWindowSamples) / sampleRate,
               "measured silent-gap duration remains consistent within one analysis window across hop sizes");
 
+        // Confidence and analyzed-window accounting should remain valid as
+        // the same phrase is evaluated with progressively denser hop sizes.
+        std::array<float, 3> passingNoteConfidences = {};
+        std::array<std::size_t, 3> analyzedWindowTotals = {};
+        for (std::size_t hopIndex = 0;
+             hopIndex < shortTransitionHopSizes.size(); ++hopIndex) {
+            const auto hopSize = shortTransitionHopSizes[hopIndex];
+            std::vector<BassNoteEvent> confidenceTimeline;
+            const bool transcribed = transcribeBassNotes(
+                shortTransitionBass, bassWindowSamples, hopSize,
+                confidenceTimeline, bassError);
+            bool validConfidence = transcribed && !confidenceTimeline.empty();
+            std::size_t analyzedWindowTotal = 0;
+            float passingConfidence = -1.0f;
+            for (const auto& event : confidenceTimeline) {
+                validConfidence = validConfidence &&
+                    std::isfinite(event.confidence) &&
+                    event.confidence >= 0.0f && event.confidence <= 1.0f &&
+                    event.analyzedWindowCount > 0;
+                analyzedWindowTotal += event.analyzedWindowCount;
+                if (event.midiNote == 43)
+                    passingConfidence = event.confidence;
+            }
+            const std::size_t expectedWindowCount =
+                1 + (shortTransitionBass.samples.size() - bassWindowSamples) /
+                    hopSize;
+            validConfidence = validConfidence &&
+                analyzedWindowTotal == expectedWindowCount &&
+                passingConfidence >= 0.0f;
+            passingNoteConfidences[hopIndex] = passingConfidence;
+            analyzedWindowTotals[hopIndex] = analyzedWindowTotal;
+            check(validConfidence,
+                  "bass event confidence stays finite and analyzed-window counts account for every analyzed hop");
+        }
+        const auto confidenceBounds = std::minmax_element(
+            passingNoteConfidences.begin(), passingNoteConfidences.end());
+        check(*confidenceBounds.second - *confidenceBounds.first <= 0.25f,
+              "passing-note confidence remains reasonably stable across hop sizes");
+        check(analyzedWindowTotals[0] > analyzedWindowTotals[1] &&
+              analyzedWindowTotals[1] > analyzedWindowTotals[2],
+              "smaller bass-analysis hops account for more analyzed windows");
+
         // Invalid sample rates must be rejected before timestamp calculation,
         // and a failed call must leave the caller's previous timeline intact.
         MonoAnalysisBuffer invalidRateBass = bassSequence;
