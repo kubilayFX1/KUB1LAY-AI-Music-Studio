@@ -3275,6 +3275,58 @@ int main() {
 
 
 
+        // Combine different attenuation depths with deterministic low-level noise.
+        // Each dip has a distinct gain while the underlying MIDI 40 note remains sustained.
+        MonoAnalysisBuffer noisyVariedDepthDipBass;
+        noisyVariedDepthDipBass.sampleRate = sampleRate;
+        noisyVariedDepthDipBass.samples.resize(bassWindowSamples * 8);
+        std::uint32_t variedDipNoiseState = 0xA341316Cu;
+        for (std::size_t i = 0; i < noisyVariedDepthDipBass.samples.size(); ++i) {
+            const double time = static_cast<double>(i) / sampleRate;
+            double amplitude = 0.58;
+            for (std::size_t dipIndex = 0;
+                 dipIndex < repeatedDipPositions.size(); ++dipIndex) {
+                const std::size_t dipBegin = static_cast<std::size_t>(
+                    static_cast<double>(noisyVariedDepthDipBass.samples.size()) *
+                    repeatedDipPositions[dipIndex]);
+                const std::size_t dipLength = static_cast<std::size_t>(
+                    sampleRate * repeatedDipDurations[dipIndex]);
+                if (i >= dipBegin && i < dipBegin + dipLength)
+                    amplitude = variedDipAmplitudes[dipIndex];
+            }
+            variedDipNoiseState =
+                variedDipNoiseState * 1664525u + 1013904223u;
+            const double noise =
+                (static_cast<double>((variedDipNoiseState >> 8) & 0xFFFFu) /
+                 32767.5 - 1.0) * 0.002;
+            const double bass = amplitude *
+                std::sin(2.0 * 3.141592653589793 * sustainedFrequency * time);
+            noisyVariedDepthDipBass.samples[i] =
+                static_cast<float>(bass + noise);
+        }
+
+        bool noisyVariedDipDepthsValid = true;
+        for (const auto hopSize : briefDipHopSizes) {
+            const std::size_t expectedWindowCount =
+                1 + (noisyVariedDepthDipBass.samples.size() - bassWindowSamples) /
+                    hopSize;
+            std::vector<BassNoteEvent> noisyVariedDipTimeline;
+            const bool timelineValid = transcribeBassNotes(
+                noisyVariedDepthDipBass, bassWindowSamples, hopSize,
+                noisyVariedDipTimeline, bassError) &&
+                noisyVariedDipTimeline.size() == 1 &&
+                noisyVariedDipTimeline.front().midiNote == 40 &&
+                noisyVariedDipTimeline.front().analyzedWindowCount ==
+                    expectedWindowCount &&
+                std::isfinite(noisyVariedDipTimeline.front().confidence) &&
+                noisyVariedDipTimeline.front().confidence >= 0.0f &&
+                noisyVariedDipTimeline.front().confidence <= 1.0f;
+            noisyVariedDipDepthsValid =
+                noisyVariedDipDepthsValid && timelineValid;
+        }
+        check(noisyVariedDipDepthsValid,
+              "sustained bass remains one event across noisy repeated dips with varied attenuation depths");
+
         // Invalid sample rates must be rejected before timestamp calculation,
         // and a failed call must leave the caller's previous timeline intact.
         MonoAnalysisBuffer invalidRateBass = bassSequence;
