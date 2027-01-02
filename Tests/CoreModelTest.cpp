@@ -1929,6 +1929,14 @@ int main() {
               chordTimeline[1].quality == ChordQuality::Major &&
               chordTimeline[2].quality == ChordQuality::Major &&
               chordTimeline[1].analyzedWindowCount == 2 &&
+              std::all_of(chordTimeline.begin(), chordTimeline.end(),
+                  [](const ChordEvent& event) {
+                      return std::isfinite(event.confidence) &&
+                             event.confidence >= 0.0f && event.confidence <= 1.0f &&
+                             std::isfinite(event.runnerUpMargin) &&
+                             event.runnerUpMargin >= 0.0f &&
+                             event.runnerUpMargin <= 1.0f;
+                  }) &&
               chordTimeline.front().startTimeSeconds == 0.0 &&
               std::abs(chordTimeline.back().endTimeSeconds -
                        static_cast<double>(chordSequence.samples.size()) /

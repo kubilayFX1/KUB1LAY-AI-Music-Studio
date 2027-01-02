@@ -1010,12 +1010,15 @@ bool transcribeChords(const MonoAnalysisBuffer& source,
             event.confidence = static_cast<float>(
                 (event.confidence * previousWeight + chord.confidence) /
                 (previousWeight + 1.0));
+            event.runnerUpMargin = static_cast<float>(
+                (event.runnerUpMargin * previousWeight + chord.runnerUpMargin) /
+                (previousWeight + 1.0));
             event.endTimeSeconds = std::max(event.endTimeSeconds, endSeconds);
             ++event.analyzedWindowCount;
         } else {
             candidate.push_back(ChordEvent{
                 startSeconds, endSeconds, chord.rootPitchClass, chord.quality,
-                chord.confidence, 1
+                chord.confidence, chord.runnerUpMargin, 1
             });
         }
     }

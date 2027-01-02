@@ -182,6 +182,7 @@ struct ChordEvent {
     std::size_t rootPitchClass = 0;
     ChordQuality quality = ChordQuality::Major;
     float confidence = 0.0f;
+    float runnerUpMargin = 0.0f;
     std::size_t analyzedWindowCount = 0;
 };
 
