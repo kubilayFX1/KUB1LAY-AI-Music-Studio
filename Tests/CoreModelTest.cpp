@@ -2060,6 +2060,46 @@ int main() {
                       overlappingChordWithPartialTail.sampleRate,
               "overlapping chord transcription excludes a trailing fragment after the last complete window");
 
+        // Vary both hop size and the length of the unanalysed tail. The final
+        // event must always end at the last complete window, not at clip end.
+        bool variedChordPartialTailsValid = true;
+        const std::array<std::size_t, 2> partialTailHops = {{1024, 2048}};
+        const std::array<std::size_t, 4> partialTailLengths = {{
+            1, 511, 1023, 2047
+        }};
+        for (const auto hopSize : partialTailHops) {
+            for (const auto tailLength : partialTailLengths) {
+                MonoAnalysisBuffer variedTail = overlappingChord;
+                variedTail.samples.resize(
+                    overlappingChord.samples.size() + tailLength, 0.0f);
+                std::vector<ChordEvent> variedTailTimeline;
+                const std::size_t expectedWindows =
+                    1 + (variedTail.samples.size() - chordWindowSamples) /
+                        hopSize;
+                const std::size_t lastWindowStart =
+                    (expectedWindows - 1) * hopSize;
+                const double expectedEnd =
+                    static_cast<double>(lastWindowStart + chordWindowSamples) /
+                    variedTail.sampleRate;
+                const bool timelineValid = transcribeChords(
+                    variedTail, chordWindowSamples, hopSize,
+                    variedTailTimeline, chordError) &&
+                    variedTailTimeline.size() == 1 &&
+                    variedTailTimeline.front().rootPitchClass == 0 &&
+                    variedTailTimeline.front().analyzedWindowCount ==
+                        expectedWindows &&
+                    std::abs(variedTailTimeline.front().endTimeSeconds -
+                             expectedEnd) < 1.0e-9 &&
+                    variedTailTimeline.front().endTimeSeconds <
+                        static_cast<double>(variedTail.samples.size()) /
+                            variedTail.sampleRate;
+                variedChordPartialTailsValid =
+                    variedChordPartialTailsValid && timelineValid;
+            }
+        }
+        check(variedChordPartialTailsValid,
+              "overlapping chord transcription bounds partial tails across hop sizes and tail lengths");
+
         std::vector<ChordEvent> preservedChordTimeline = {{
             1.0, 2.0, 9, ChordQuality::Minor, 0.8f, 3
         }};
