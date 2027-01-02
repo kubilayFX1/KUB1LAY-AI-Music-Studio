@@ -2037,6 +2037,29 @@ int main() {
         check(overlappingChordValid,
               "overlapping chord windows merge sustained harmony into one bounded event across hop sizes");
 
+        // Overlapping windows must also stop at the final complete window
+        // when a short, unanalysed fragment follows the clip's analyzed region.
+        MonoAnalysisBuffer overlappingChordWithPartialTail = overlappingChord;
+        overlappingChordWithPartialTail.samples.resize(
+            overlappingChord.samples.size() + 900, 0.0f);
+        std::vector<ChordEvent> overlappingPartialTailTimeline;
+        const std::size_t expectedOverlappingWindows =
+            1 + (overlappingChord.samples.size() - chordWindowSamples) / 1024;
+        check(transcribeChords(overlappingChordWithPartialTail,
+                               chordWindowSamples, 1024,
+                               overlappingPartialTailTimeline, chordError) &&
+              overlappingPartialTailTimeline.size() == 1 &&
+              overlappingPartialTailTimeline.front().rootPitchClass == 0 &&
+              overlappingPartialTailTimeline.front().analyzedWindowCount ==
+                  expectedOverlappingWindows &&
+              std::abs(overlappingPartialTailTimeline.front().endTimeSeconds -
+                  static_cast<double>(overlappingChord.samples.size()) /
+                      overlappingChord.sampleRate) < 1.0e-9 &&
+              overlappingPartialTailTimeline.front().endTimeSeconds <
+                  static_cast<double>(overlappingChordWithPartialTail.samples.size()) /
+                      overlappingChordWithPartialTail.sampleRate,
+              "overlapping chord transcription excludes a trailing fragment after the last complete window");
+
         std::vector<ChordEvent> preservedChordTimeline = {{
             1.0, 2.0, 9, ChordQuality::Minor, 0.8f, 3
         }};
