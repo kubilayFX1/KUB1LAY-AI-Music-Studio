@@ -2167,6 +2167,71 @@ int main() {
         check(overlappingProgressionValid,
               "overlapping chord progression windows preserve C-F-G order and bounded event timing across hop sizes");
 
+        // A sustained silent region must remain a real timeline gap even when
+        // chord analysis windows overlap both transitions into and out of silence.
+        MonoAnalysisBuffer overlappingSeparatedChords;
+        overlappingSeparatedChords.sampleRate = chordSequence.sampleRate;
+        constexpr std::size_t separatedRegionSamples = chordWindowSamples * 4;
+        overlappingSeparatedChords.samples.assign(
+            separatedRegionSamples * 3, 0.0f);
+        for (const std::size_t region : {0u, 2u}) {
+            const auto& notes = region == 0 ? progressionNotes[0] : progressionNotes[3];
+            for (std::size_t i = 0; i < separatedRegionSamples; ++i) {
+                const double time = static_cast<double>(i) /
+                                    overlappingSeparatedChords.sampleRate;
+                double sample = 0.0;
+                for (const int midiNote : notes) {
+                    const double frequency = 440.0 * std::pow(
+                        2.0, (midiNote - 69) / 12.0);
+                    sample += 0.45 * std::sin(
+                        2.0 * 3.141592653589793 * frequency * time);
+                }
+                overlappingSeparatedChords.samples[
+                    region * separatedRegionSamples + i] =
+                    static_cast<float>(sample);
+            }
+        }
+        bool overlappingSilenceGapValid = true;
+        for (const std::size_t hopSize : {1024u, 2048u}) {
+            std::vector<ChordEvent> separatedOverlappingTimeline;
+            const bool transcribed = transcribeChords(
+                overlappingSeparatedChords, chordWindowSamples, hopSize,
+                separatedOverlappingTimeline, chordError);
+            bool foundC = false;
+            bool foundG = false;
+            double cEnd = 0.0;
+            double gStart = 0.0;
+            bool ordered = transcribed &&
+                !separatedOverlappingTimeline.empty() &&
+                separatedOverlappingTimeline.front().rootPitchClass == 0 &&
+                separatedOverlappingTimeline.back().rootPitchClass == 7;
+            for (std::size_t eventIndex = 0;
+                 eventIndex < separatedOverlappingTimeline.size(); ++eventIndex) {
+                const auto& event = separatedOverlappingTimeline[eventIndex];
+                ordered = ordered &&
+                    std::isfinite(event.startTimeSeconds) &&
+                    std::isfinite(event.endTimeSeconds) &&
+                    event.endTimeSeconds > event.startTimeSeconds &&
+                    (eventIndex == 0 ||
+                     separatedOverlappingTimeline[eventIndex - 1].endTimeSeconds <=
+                         event.startTimeSeconds + 1.0e-9);
+                if (event.rootPitchClass == 0 && !foundC) {
+                    foundC = true;
+                    cEnd = event.endTimeSeconds;
+                }
+                if (event.rootPitchClass == 7 && !foundG) {
+                    foundG = true;
+                    gStart = event.startTimeSeconds;
+                }
+            }
+            const bool timelineValid = ordered && foundC && foundG &&
+                gStart - cEnd > 0.25;
+            overlappingSilenceGapValid =
+                overlappingSilenceGapValid && timelineValid;
+        }
+        check(overlappingSilenceGapValid,
+              "overlapping chord transcription preserves a sustained silent gap across hop sizes");
+
         std::vector<ChordEvent> preservedChordTimeline = {{
             1.0, 2.0, 9, ChordQuality::Minor, 0.8f, 3
         }};
