@@ -3534,7 +3534,7 @@ int main() {
         bool transientOnlyRejected = true;
         for (const auto hopSize : briefDipHopSizes) {
             std::vector<BassNoteEvent> transientTimeline;
-            const bool timelineValid = transcribeBassNotes(
+            const bool timelineValid = !transcribeBassNotes(
                 transientOnlyBass, bassWindowSamples, hopSize,
                 transientTimeline, bassError) && transientTimeline.empty();
             transientOnlyRejected = transientOnlyRejected && timelineValid;

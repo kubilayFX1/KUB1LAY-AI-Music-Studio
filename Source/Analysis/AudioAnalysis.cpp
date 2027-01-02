@@ -1009,7 +1009,6 @@ bool estimateBassPitch(const MonoAnalysisBuffer& source,
         std::array<double, noteCount> frameNoteEnergy{};
         const std::size_t start = frame * hopSize;
         double windowEnergy = 0.0;
-        double peakSampleMagnitude = 0.0;
         double frameMean = 0.0;
         for (std::size_t i = 0; i < windowSize; ++i)
             frameMean += static_cast<double>(source.samples[start + i]);
@@ -1021,16 +1020,10 @@ bool estimateBassPitch(const MonoAnalysisBuffer& source,
                                    frameMean) * hann;
             windowedFrame[i] = sample;
             windowEnergy += sample * sample;
-            peakSampleMagnitude = std::max(peakSampleMagnitude, std::abs(sample));
         }
         if (windowEnergy <= 1.0e-18)
             continue;
 
-        // A single broadband click can spread a little energy across bass-bin
-        // estimators, but it is not a sustained pitched source. Reject windows
-        // where one sample accounts for most of the window's total energy.
-        if (peakSampleMagnitude * peakSampleMagnitude > windowEnergy * 0.5)
-            continue;
 
         for (std::size_t noteIndex = 0; noteIndex < noteCount; ++noteIndex) {
             if (!validHarmonics[noteIndex][0])
