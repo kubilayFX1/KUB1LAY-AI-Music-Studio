@@ -3327,6 +3327,67 @@ int main() {
         check(noisyVariedDipDepthsValid,
               "sustained bass remains one event across noisy repeated dips with varied attenuation depths");
 
+        // Model short gain dips with gradual fade-in/fade-out edges rather than
+        // abrupt steps, while retaining varied depths and deterministic noise.
+        MonoAnalysisBuffer fadedDipBass;
+        fadedDipBass.sampleRate = sampleRate;
+        fadedDipBass.samples.resize(bassWindowSamples * 8);
+        std::uint32_t fadedDipNoiseState = 0xC8013EA4u;
+        for (std::size_t i = 0; i < fadedDipBass.samples.size(); ++i) {
+            const double time = static_cast<double>(i) / sampleRate;
+            double gain = 0.58;
+            for (std::size_t dipIndex = 0;
+                 dipIndex < repeatedDipPositions.size(); ++dipIndex) {
+                const std::size_t dipBegin = static_cast<std::size_t>(
+                    static_cast<double>(fadedDipBass.samples.size()) *
+                    repeatedDipPositions[dipIndex]);
+                const std::size_t dipLength = static_cast<std::size_t>(
+                    sampleRate * repeatedDipDurations[dipIndex]);
+                const std::size_t fadeSamples = std::max<std::size_t>(
+                    1, static_cast<std::size_t>(sampleRate * 0.008));
+                const std::size_t dipEnd = dipBegin + dipLength;
+                if (i >= dipBegin && i < dipEnd) {
+                    const std::size_t fadeIn = i - dipBegin;
+                    const std::size_t fadeOut = dipEnd - 1 - i;
+                    const double edge = std::min(
+                        1.0, static_cast<double>(std::min(fadeIn, fadeOut) + 1) /
+                                 static_cast<double>(fadeSamples));
+                    const double dipGain = variedDipAmplitudes[dipIndex];
+                    gain = 0.58 + (dipGain - 0.58) * edge;
+                }
+            }
+            fadedDipNoiseState =
+                fadedDipNoiseState * 1664525u + 1013904223u;
+            const double noise =
+                (static_cast<double>((fadedDipNoiseState >> 8) & 0xFFFFu) /
+                 32767.5 - 1.0) * 0.002;
+            const double bass = gain *
+                std::sin(2.0 * 3.141592653589793 * sustainedFrequency * time);
+            fadedDipBass.samples[i] = static_cast<float>(bass + noise);
+        }
+
+        bool fadedDipTimelineValid = true;
+        for (const auto hopSize : briefDipHopSizes) {
+            const std::size_t expectedWindowCount =
+                1 + (fadedDipBass.samples.size() - bassWindowSamples) /
+                    hopSize;
+            std::vector<BassNoteEvent> fadedDipTimeline;
+            const bool timelineValid = transcribeBassNotes(
+                fadedDipBass, bassWindowSamples, hopSize,
+                fadedDipTimeline, bassError) &&
+                fadedDipTimeline.size() == 1 &&
+                fadedDipTimeline.front().midiNote == 40 &&
+                fadedDipTimeline.front().analyzedWindowCount ==
+                    expectedWindowCount &&
+                std::isfinite(fadedDipTimeline.front().confidence) &&
+                fadedDipTimeline.front().confidence >= 0.0f &&
+                fadedDipTimeline.front().confidence <= 1.0f;
+            fadedDipTimelineValid =
+                fadedDipTimelineValid && timelineValid;
+        }
+        check(fadedDipTimelineValid,
+              "sustained bass remains one event across noisy varied dips with gradual gain transitions");
+
         // Invalid sample rates must be rejected before timestamp calculation,
         // and a failed call must leave the caller's previous timeline intact.
         MonoAnalysisBuffer invalidRateBass = bassSequence;
