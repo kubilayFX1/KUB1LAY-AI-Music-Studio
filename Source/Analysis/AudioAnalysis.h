@@ -176,6 +176,24 @@ bool estimateChord(const PitchClassProfile& profile,
                    std::string& error);
 
 
+struct ChordEvent {
+    double startTimeSeconds = 0.0;
+    double endTimeSeconds = 0.0;
+    std::size_t rootPitchClass = 0;
+    ChordQuality quality = ChordQuality::Major;
+    float confidence = 0.0f;
+    std::size_t analyzedWindowCount = 0;
+};
+
+// Produces a time-ordered chord progression from overlapping chroma windows.
+// Adjacent windows with the same root and quality are merged into one event.
+bool transcribeChords(const MonoAnalysisBuffer& source,
+                      std::size_t windowSizeSamples,
+                      std::size_t hopSizeSamples,
+                      std::vector<ChordEvent>& destination,
+                      std::string& error);
+
+
 struct BassPitchEstimate {
     // MIDI note number in the supported bass register (28-55).
     int midiNote = 0;

@@ -943,6 +943,93 @@ bool estimateChord(const PitchClassProfile& profile,
 }
 
 
+bool transcribeChords(const MonoAnalysisBuffer& source,
+                      std::size_t windowSizeSamples,
+                      std::size_t hopSizeSamples,
+                      std::vector<ChordEvent>& destination,
+                      std::string& error) {
+    if (!std::isfinite(source.sampleRate) || source.sampleRate < 4000.0 ||
+        source.sampleRate > 768000.0) {
+        error = "Chord transcription requires a sample rate between 4000 and 768000 Hz.";
+        return false;
+    }
+    if (windowSizeSamples < 4096 || hopSizeSamples == 0 ||
+        hopSizeSamples > windowSizeSamples) {
+        error = "Chord transcription requires a window of at least 4096 samples and a hop between 1 and the window size.";
+        return false;
+    }
+    if (source.samples.size() < windowSizeSamples) {
+        error = "Chord transcription input is shorter than one complete analysis window.";
+        return false;
+    }
+    for (const float sample : source.samples) {
+        if (!std::isfinite(sample)) {
+            error = "Chord transcription input contains a non-finite sample.";
+            return false;
+        }
+    }
+
+    std::vector<ChordEvent> candidate;
+    const std::size_t windowCount =
+        1 + (source.samples.size() - windowSizeSamples) / hopSizeSamples;
+    const double clipDuration = static_cast<double>(source.samples.size()) /
+                                source.sampleRate;
+    for (std::size_t windowIndex = 0; windowIndex < windowCount; ++windowIndex) {
+        const std::size_t start = windowIndex * hopSizeSamples;
+        MonoAnalysisBuffer window;
+        window.sampleRate = source.sampleRate;
+        window.samples.assign(source.samples.begin() + static_cast<std::ptrdiff_t>(start),
+                               source.samples.begin() + static_cast<std::ptrdiff_t>(
+                                   start + windowSizeSamples));
+
+        PitchClassProfile profile;
+        std::string analysisError;
+        if (!analyzePitchClassProfile(window, profile, analysisError))
+            continue;
+
+        ChordEstimate chord;
+        if (!estimateChord(profile, chord, analysisError))
+            continue;
+
+        const double windowCenter = static_cast<double>(start) +
+                                    static_cast<double>(windowSizeSamples) * 0.5;
+        const double halfHop = static_cast<double>(hopSizeSamples) * 0.5;
+        const double startSeconds = windowIndex == 0
+            ? 0.0
+            : (windowCenter - halfHop) / source.sampleRate;
+        const double endSeconds = windowIndex + 1 == windowCount
+            ? clipDuration
+            : (windowCenter + halfHop) / source.sampleRate;
+
+        if (!candidate.empty() &&
+            candidate.back().rootPitchClass == chord.rootPitchClass &&
+            candidate.back().quality == chord.quality &&
+            startSeconds <= candidate.back().endTimeSeconds + 1.0e-9) {
+            auto& event = candidate.back();
+            const double previousWeight = static_cast<double>(event.analyzedWindowCount);
+            event.confidence = static_cast<float>(
+                (event.confidence * previousWeight + chord.confidence) /
+                (previousWeight + 1.0));
+            event.endTimeSeconds = std::max(event.endTimeSeconds, endSeconds);
+            ++event.analyzedWindowCount;
+        } else {
+            candidate.push_back(ChordEvent{
+                startSeconds, endSeconds, chord.rootPitchClass, chord.quality,
+                chord.confidence, 1
+            });
+        }
+    }
+
+    if (candidate.empty()) {
+        error = "Chord transcription found no sufficiently strong tonal windows.";
+        return false;
+    }
+    destination = std::move(candidate);
+    error.clear();
+    return true;
+}
+
+
 bool estimateBassPitch(const MonoAnalysisBuffer& source,
                        BassPitchEstimate& destination,
                        std::string& error) {

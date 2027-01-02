@@ -1894,6 +1894,66 @@ int main() {
         invalidChordProfile.normalizedEnergy[4] = std::numeric_limits<float>::quiet_NaN();
         check(!estimateChord(invalidChordProfile, chord, chordError),
               "non-finite chroma is rejected by chord estimation");
+
+        MonoAnalysisBuffer chordSequence;
+        chordSequence.sampleRate = 8000.0;
+        constexpr std::size_t chordWindowSamples = 4096;
+        const std::array<std::array<int, 3>, 4> progressionNotes = {{
+            {{60, 64, 67}}, {{65, 69, 72}}, {{65, 69, 72}}, {{67, 71, 74}}
+        }};
+        chordSequence.samples.resize(chordWindowSamples * progressionNotes.size());
+        constexpr std::array<double, 3> chordAmplitudes = {{0.70, 0.55, 0.45}};
+        for (std::size_t segment = 0; segment < progressionNotes.size(); ++segment) {
+            for (std::size_t i = 0; i < chordWindowSamples; ++i) {
+                const double time = static_cast<double>(i) / chordSequence.sampleRate;
+                double sample = 0.0;
+                for (std::size_t tone = 0; tone < 3; ++tone) {
+                    const double frequency = 440.0 * std::pow(
+                        2.0, (progressionNotes[segment][tone] - 69) / 12.0);
+                    sample += chordAmplitudes[tone] *
+                        std::sin(2.0 * 3.141592653589793 * frequency * time);
+                }
+                chordSequence.samples[segment * chordWindowSamples + i] =
+                    static_cast<float>(sample);
+            }
+        }
+
+        std::vector<ChordEvent> chordTimeline;
+        check(transcribeChords(chordSequence, chordWindowSamples,
+                               chordWindowSamples, chordTimeline, chordError) &&
+              chordTimeline.size() == 3 &&
+              chordTimeline[0].rootPitchClass == 0 &&
+              chordTimeline[1].rootPitchClass == 5 &&
+              chordTimeline[2].rootPitchClass == 7 &&
+              chordTimeline[0].quality == ChordQuality::Major &&
+              chordTimeline[1].quality == ChordQuality::Major &&
+              chordTimeline[2].quality == ChordQuality::Major &&
+              chordTimeline[1].analyzedWindowCount == 2 &&
+              chordTimeline.front().startTimeSeconds == 0.0 &&
+              std::abs(chordTimeline.back().endTimeSeconds -
+                       static_cast<double>(chordSequence.samples.size()) /
+                           chordSequence.sampleRate) < 1.0e-9,
+              "chord transcription creates an ordered progression and merges repeated adjacent chords");
+
+        std::vector<ChordEvent> preservedChordTimeline = {{
+            1.0, 2.0, 9, ChordQuality::Minor, 0.8f, 3
+        }};
+        MonoAnalysisBuffer invalidChordAudio = chordSequence;
+        invalidChordAudio.sampleRate = 0.0;
+        check(!transcribeChords(invalidChordAudio, chordWindowSamples,
+                                chordWindowSamples, preservedChordTimeline, chordError) &&
+              preservedChordTimeline.size() == 1 &&
+              preservedChordTimeline.front().rootPitchClass == 9,
+              "invalid chord transcription input leaves the previous timeline unchanged");
+
+        MonoAnalysisBuffer silentChordAudio;
+        silentChordAudio.sampleRate = 8000.0;
+        silentChordAudio.samples.assign(chordWindowSamples, 0.0f);
+        check(!transcribeChords(silentChordAudio, chordWindowSamples,
+                                chordWindowSamples, preservedChordTimeline, chordError) &&
+              preservedChordTimeline.size() == 1 &&
+              preservedChordTimeline.front().rootPitchClass == 9,
+              "silent chord transcription is rejected transactionally");
     }
 
 
