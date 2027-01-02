@@ -2100,6 +2100,73 @@ int main() {
         check(variedChordPartialTailsValid,
               "overlapping chord transcription bounds partial tails across hop sizes and tail lengths");
 
+        // A sustained progression must remain time-ordered when analysis windows overlap
+        // chord changes. Transition windows may be ambiguous, but all three stable
+        // harmony regions must be represented without overlapping event timestamps.
+        MonoAnalysisBuffer overlappingProgression;
+        overlappingProgression.sampleRate = chordSequence.sampleRate;
+        constexpr std::size_t windowsPerChord = 4;
+        constexpr std::array<std::size_t, 3> progressionIndices = {{0, 1, 3}};
+        overlappingProgression.samples.resize(
+            chordWindowSamples * windowsPerChord * progressionIndices.size());
+        for (std::size_t region = 0; region < progressionIndices.size(); ++region) {
+            const auto& notes = progressionNotes[progressionIndices[region]];
+            for (std::size_t i = 0; i < chordWindowSamples * windowsPerChord; ++i) {
+                const double time = static_cast<double>(i) /
+                                    overlappingProgression.sampleRate;
+                double sample = 0.0;
+                for (std::size_t tone = 0; tone < notes.size(); ++tone) {
+                    const double frequency = 440.0 * std::pow(
+                        2.0, (notes[tone] - 69) / 12.0);
+                    sample += chordAmplitudes[tone] *
+                        std::sin(2.0 * 3.141592653589793 * frequency * time);
+                }
+                overlappingProgression.samples[
+                    region * chordWindowSamples * windowsPerChord + i] =
+                    static_cast<float>(sample);
+            }
+        }
+        bool overlappingProgressionValid = true;
+        for (const std::size_t hopSize : {1024u, 2048u}) {
+            std::vector<ChordEvent> progressionTimeline;
+            const std::size_t expectedWindows =
+                1 + (overlappingProgression.samples.size() - chordWindowSamples) /
+                    hopSize;
+            const bool transcribed = transcribeChords(
+                overlappingProgression, chordWindowSamples, hopSize,
+                progressionTimeline, chordError);
+            bool timelineValid = transcribed && progressionTimeline.size() >= 3 &&
+                progressionTimeline.front().rootPitchClass == 0 &&
+                progressionTimeline.back().rootPitchClass == 7;
+            bool foundF = false;
+            std::size_t analyzedWindows = 0;
+            for (std::size_t eventIndex = 0;
+                 eventIndex < progressionTimeline.size(); ++eventIndex) {
+                const auto& event = progressionTimeline[eventIndex];
+                analyzedWindows += event.analyzedWindowCount;
+                timelineValid = timelineValid &&
+                    std::isfinite(event.startTimeSeconds) &&
+                    std::isfinite(event.endTimeSeconds) &&
+                    event.startTimeSeconds >= 0.0 &&
+                    event.endTimeSeconds > event.startTimeSeconds &&
+                    event.endTimeSeconds <=
+                        static_cast<double>(overlappingProgression.samples.size()) /
+                            overlappingProgression.sampleRate + 1.0e-9;
+                if (event.rootPitchClass == 5)
+                    foundF = true;
+                if (eventIndex > 0)
+                    timelineValid = timelineValid &&
+                        progressionTimeline[eventIndex - 1].endTimeSeconds <=
+                            event.startTimeSeconds + 1.0e-9;
+            }
+            timelineValid = timelineValid && foundF &&
+                            analyzedWindows == expectedWindows;
+            overlappingProgressionValid =
+                overlappingProgressionValid && timelineValid;
+        }
+        check(overlappingProgressionValid,
+              "overlapping chord progression windows preserve C-F-G order and bounded event timing across hop sizes");
+
         std::vector<ChordEvent> preservedChordTimeline = {{
             1.0, 2.0, 9, ChordQuality::Minor, 0.8f, 3
         }};
