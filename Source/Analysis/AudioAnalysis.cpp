@@ -997,8 +997,10 @@ bool transcribeChords(const MonoAnalysisBuffer& source,
         const double startSeconds = windowIndex == 0
             ? 0.0
             : (windowCenter - halfHop) / source.sampleRate;
+        // Do not extend the final event through a trailing fragment that
+        // was too short to form another complete analysis window.
         const double endSeconds = windowIndex + 1 == windowCount
-            ? clipDuration
+            ? static_cast<double>(start + windowSizeSamples) / source.sampleRate
             : (windowCenter + halfHop) / source.sampleRate;
 
         if (!candidate.empty() &&

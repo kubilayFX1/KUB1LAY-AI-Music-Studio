@@ -1943,6 +1943,25 @@ int main() {
                            chordSequence.sampleRate) < 1.0e-9,
               "chord transcription creates an ordered progression and merges repeated adjacent chords");
 
+        // A trailing fragment shorter than one full window is not analyzed.
+        // The final event must stop at the end of the last complete window,
+        // rather than claiming the unanalysed tail as part of that chord.
+        MonoAnalysisBuffer chordWithPartialTail = chordSequence;
+        chordWithPartialTail.samples.resize(
+            chordSequence.samples.size() + chordWindowSamples / 2, 0.0f);
+        std::vector<ChordEvent> partialTailTimeline;
+        check(transcribeChords(chordWithPartialTail, chordWindowSamples,
+                               chordWindowSamples, partialTailTimeline, chordError) &&
+              partialTailTimeline.size() == 3 &&
+              partialTailTimeline.back().rootPitchClass == 7 &&
+              std::abs(partialTailTimeline.back().endTimeSeconds -
+                  static_cast<double>(chordSequence.samples.size()) /
+                      chordSequence.sampleRate) < 1.0e-9 &&
+              partialTailTimeline.back().endTimeSeconds <
+                  static_cast<double>(chordWithPartialTail.samples.size()) /
+                      chordWithPartialTail.sampleRate,
+              "chord transcription does not extend the final event through an unanalyzed partial tail");
+
         // A full silent window between two chords must remain a real gap;
         // equal chords on either side must not be merged across silence.
         MonoAnalysisBuffer separatedChords;
