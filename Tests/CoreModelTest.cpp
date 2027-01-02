@@ -3225,6 +3225,55 @@ int main() {
         check(noisyRepeatedDipsValid,
               "multiple short amplitude dips with low-level noise preserve one sustained bass event across hop sizes");
 
+        // Vary the depth of each short dip, from near-silence to a shallow
+        // attenuation, to ensure event continuity is not tied to one gain level.
+        const std::array<double, 3> variedDipAmplitudes = {{
+            0.005, 0.025, 0.12
+        }};
+        MonoAnalysisBuffer variedDepthDipBass;
+        variedDepthDipBass.sampleRate = sampleRate;
+        variedDepthDipBass.samples.resize(bassWindowSamples * 8);
+        for (std::size_t i = 0; i < variedDepthDipBass.samples.size(); ++i) {
+            const double time = static_cast<double>(i) / sampleRate;
+            double amplitude = 0.58;
+            for (std::size_t dipIndex = 0;
+                 dipIndex < repeatedDipPositions.size(); ++dipIndex) {
+                const std::size_t dipBegin = static_cast<std::size_t>(
+                    static_cast<double>(variedDepthDipBass.samples.size()) *
+                    repeatedDipPositions[dipIndex]);
+                const std::size_t dipLength = static_cast<std::size_t>(
+                    sampleRate * repeatedDipDurations[dipIndex]);
+                if (i >= dipBegin && i < dipBegin + dipLength)
+                    amplitude = variedDipAmplitudes[dipIndex];
+            }
+            variedDepthDipBass.samples[i] = static_cast<float>(
+                amplitude * std::sin(
+                    2.0 * 3.141592653589793 * sustainedFrequency * time));
+        }
+
+        bool variedDipDepthsValid = true;
+        for (const auto hopSize : briefDipHopSizes) {
+            const std::size_t expectedWindowCount =
+                1 + (variedDepthDipBass.samples.size() - bassWindowSamples) /
+                    hopSize;
+            std::vector<BassNoteEvent> variedDipTimeline;
+            const bool timelineValid = transcribeBassNotes(
+                variedDepthDipBass, bassWindowSamples, hopSize,
+                variedDipTimeline, bassError) &&
+                variedDipTimeline.size() == 1 &&
+                variedDipTimeline.front().midiNote == 40 &&
+                variedDipTimeline.front().analyzedWindowCount ==
+                    expectedWindowCount &&
+                std::isfinite(variedDipTimeline.front().confidence) &&
+                variedDipTimeline.front().confidence >= 0.0f &&
+                variedDipTimeline.front().confidence <= 1.0f;
+            variedDipDepthsValid =
+                variedDipDepthsValid && timelineValid;
+        }
+        check(variedDipDepthsValid,
+              "sustained bass remains one event across repeated dips with varied attenuation depths");
+
+
 
         // Invalid sample rates must be rejected before timestamp calculation,
         // and a failed call must leave the caller's previous timeline intact.
