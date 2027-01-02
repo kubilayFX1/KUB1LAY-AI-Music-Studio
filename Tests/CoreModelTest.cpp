@@ -2029,6 +2029,27 @@ int main() {
               preservedChordTimeline.front().rootPitchClass == 9,
               "invalid chord transcription input leaves the previous timeline unchanged");
 
+        check(!transcribeChords(chordSequence, chordWindowSamples,
+                                chordWindowSamples + 1, preservedChordTimeline, chordError) &&
+              preservedChordTimeline.size() == 1 &&
+              preservedChordTimeline.front().rootPitchClass == 9,
+              "chord transcription rejects a hop larger than its window without replacing the previous timeline");
+
+        check(!transcribeChords(chordSequence, chordWindowSamples - 1,
+                                chordWindowSamples / 2, preservedChordTimeline, chordError) &&
+              preservedChordTimeline.size() == 1 &&
+              preservedChordTimeline.front().rootPitchClass == 9,
+              "chord transcription rejects undersized windows without replacing the previous timeline");
+
+        auto nonFiniteChordAudio = chordSequence;
+        nonFiniteChordAudio.samples[chordWindowSamples / 2] =
+            std::numeric_limits<float>::quiet_NaN();
+        check(!transcribeChords(nonFiniteChordAudio, chordWindowSamples,
+                                chordWindowSamples / 2, preservedChordTimeline, chordError) &&
+              preservedChordTimeline.size() == 1 &&
+              preservedChordTimeline.front().rootPitchClass == 9,
+              "chord transcription rejects non-finite samples without replacing the previous timeline");
+
         MonoAnalysisBuffer silentChordAudio;
         silentChordAudio.sampleRate = 8000.0;
         silentChordAudio.samples.assign(chordWindowSamples, 0.0f);
