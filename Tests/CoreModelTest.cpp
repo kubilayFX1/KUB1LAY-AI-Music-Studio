@@ -1943,6 +1943,49 @@ int main() {
                            chordSequence.sampleRate) < 1.0e-9,
               "chord transcription creates an ordered progression and merges repeated adjacent chords");
 
+        // Overlapping windows must cover a sustained chord continuously and
+        // merge every matching estimate into one correctly bounded event.
+        MonoAnalysisBuffer overlappingChord;
+        overlappingChord.sampleRate = chordSequence.sampleRate;
+        overlappingChord.samples.resize(chordWindowSamples * 4);
+        for (std::size_t i = 0; i < overlappingChord.samples.size(); ++i) {
+            const double time = static_cast<double>(i) / overlappingChord.sampleRate;
+            double sample = 0.0;
+            for (const int midiNote : progressionNotes[0]) {
+                const double frequency = 440.0 * std::pow(
+                    2.0, (midiNote - 69) / 12.0);
+                sample += 0.45 * std::sin(
+                    2.0 * 3.141592653589793 * frequency * time);
+            }
+            overlappingChord.samples[i] = static_cast<float>(sample);
+        }
+        bool overlappingChordValid = true;
+        for (const std::size_t hopSize : {1024u, 2048u}) {
+            const std::size_t expectedWindows =
+                1 + (overlappingChord.samples.size() - chordWindowSamples) / hopSize;
+            std::vector<ChordEvent> overlappingTimeline;
+            const bool timelineValid = transcribeChords(
+                overlappingChord, chordWindowSamples, hopSize,
+                overlappingTimeline, chordError) &&
+                overlappingTimeline.size() == 1 &&
+                overlappingTimeline.front().rootPitchClass == 0 &&
+                overlappingTimeline.front().quality == ChordQuality::Major &&
+                overlappingTimeline.front().analyzedWindowCount == expectedWindows &&
+                overlappingTimeline.front().startTimeSeconds == 0.0 &&
+                std::abs(overlappingTimeline.front().endTimeSeconds -
+                    static_cast<double>(overlappingChord.samples.size()) /
+                        overlappingChord.sampleRate) < 1.0e-9 &&
+                std::isfinite(overlappingTimeline.front().confidence) &&
+                overlappingTimeline.front().confidence >= 0.0f &&
+                overlappingTimeline.front().confidence <= 1.0f &&
+                std::isfinite(overlappingTimeline.front().runnerUpMargin) &&
+                overlappingTimeline.front().runnerUpMargin >= 0.0f &&
+                overlappingTimeline.front().runnerUpMargin <= 1.0f;
+            overlappingChordValid = overlappingChordValid && timelineValid;
+        }
+        check(overlappingChordValid,
+              "overlapping chord windows merge sustained harmony into one bounded event across hop sizes");
+
         std::vector<ChordEvent> preservedChordTimeline = {{
             1.0, 2.0, 9, ChordQuality::Minor, 0.8f, 3
         }};
