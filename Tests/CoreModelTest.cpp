@@ -2612,6 +2612,49 @@ int main() {
         check(edgeNoiseTimelineValid,
               "low-level noise at clip edges does not create phantom bass notes or significantly extend an isolated note");
 
+        // Noise-only clips at several low amplitudes must not be promoted to
+        // bass notes. A failed transcription must also leave caller data intact.
+        const std::array<float, 3> noiseOnlyAmplitudes = {{
+            0.0005f, 0.0015f, 0.003f
+        }};
+        bool noiseOnlyRejected = true;
+        for (std::size_t amplitudeIndex = 0;
+             amplitudeIndex < noiseOnlyAmplitudes.size(); ++amplitudeIndex) {
+            MonoAnalysisBuffer noiseOnlyBass;
+            noiseOnlyBass.sampleRate = sampleRate;
+            noiseOnlyBass.samples.resize(bassWindowSamples * 8);
+            std::uint32_t noiseOnlyState =
+                0xA5A50001u + static_cast<std::uint32_t>(amplitudeIndex);
+            for (auto& sample : noiseOnlyBass.samples) {
+                noiseOnlyState = noiseOnlyState * 1664525u + 1013904223u;
+                const double unitNoise =
+                    static_cast<double>((noiseOnlyState >> 8) & 0xFFFFu) /
+                        32767.5 - 1.0;
+                sample = static_cast<float>(
+                    unitNoise * noiseOnlyAmplitudes[amplitudeIndex]);
+            }
+
+            for (const auto hopSize : separatedHopSizes) {
+                std::vector<BassNoteEvent> preservedDestination = {{
+                    0.25, 0.5, 40, 0.75f, 2
+                }};
+                const bool transcribed = transcribeBassNotes(
+                    noiseOnlyBass, bassWindowSamples, hopSize,
+                    preservedDestination, bassError);
+                const bool rejectedWithoutMutation = !transcribed &&
+                    preservedDestination.size() == 1 &&
+                    preservedDestination.front().startTimeSeconds == 0.25 &&
+                    preservedDestination.front().endTimeSeconds == 0.5 &&
+                    preservedDestination.front().midiNote == 40 &&
+                    preservedDestination.front().confidence == 0.75f &&
+                    preservedDestination.front().analyzedWindowCount == 2;
+                noiseOnlyRejected = noiseOnlyRejected &&
+                                    rejectedWithoutMutation;
+            }
+        }
+        check(noiseOnlyRejected,
+              "noise-only bass clips at multiple low amplitudes are rejected without modifying existing destination events");
+
         // Confidence and analyzed-window accounting should remain valid as
         // the same phrase is evaluated with progressively denser hop sizes.
         std::array<float, 3> passingNoteConfidences = {};
