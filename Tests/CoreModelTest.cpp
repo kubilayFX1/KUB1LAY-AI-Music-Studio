@@ -1943,6 +1943,38 @@ int main() {
                            chordSequence.sampleRate) < 1.0e-9,
               "chord transcription creates an ordered progression and merges repeated adjacent chords");
 
+        // A full silent window between two chords must remain a real gap;
+        // equal chords on either side must not be merged across silence.
+        MonoAnalysisBuffer separatedChords;
+        separatedChords.sampleRate = chordSequence.sampleRate;
+        separatedChords.samples.resize(chordWindowSamples * 3, 0.0f);
+        for (std::size_t segment : {0u, 2u}) {
+            const auto& notes = segment == 0 ? progressionNotes[0] : progressionNotes[3];
+            for (std::size_t i = 0; i < chordWindowSamples; ++i) {
+                const double time = static_cast<double>(i) / separatedChords.sampleRate;
+                double sample = 0.0;
+                for (const int midiNote : notes) {
+                    const double frequency = 440.0 * std::pow(
+                        2.0, (midiNote - 69) / 12.0);
+                    sample += 0.45 * std::sin(
+                        2.0 * 3.141592653589793 * frequency * time);
+                }
+                separatedChords.samples[segment * chordWindowSamples + i] =
+                    static_cast<float>(sample);
+            }
+        }
+        std::vector<ChordEvent> separatedTimeline;
+        check(transcribeChords(separatedChords, chordWindowSamples,
+                               chordWindowSamples, separatedTimeline, chordError) &&
+              separatedTimeline.size() == 2 &&
+              separatedTimeline[0].rootPitchClass == 0 &&
+              separatedTimeline[1].rootPitchClass == 7 &&
+              separatedTimeline[0].endTimeSeconds <=
+                  separatedTimeline[1].startTimeSeconds &&
+              separatedTimeline[0].analyzedWindowCount == 1 &&
+              separatedTimeline[1].analyzedWindowCount == 1,
+              "chord transcription preserves silent gaps instead of merging across them");
+
         // Overlapping windows must cover a sustained chord continuously and
         // merge every matching estimate into one correctly bounded event.
         MonoAnalysisBuffer overlappingChord;
