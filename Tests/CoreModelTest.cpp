@@ -3514,6 +3514,34 @@ int main() {
         check(fadedDipTimelineValid,
               "sustained bass remains one event across noisy varied dips with gradual gain transitions");
 
+        // Isolated broadband clicks in silence must not become sustained bass notes.
+        // Move the transient through the buffer and vary its polarity/amplitude so
+        // event detection cannot depend on one convenient impulse placement.
+        MonoAnalysisBuffer transientOnlyBass;
+        transientOnlyBass.sampleRate = sampleRate;
+        transientOnlyBass.samples.assign(bassWindowSamples * 8, 0.0f);
+        const std::array<double, 3> transientPositions = {{0.20, 0.50, 0.80}};
+        const std::array<float, 3> transientAmplitudes = {{0.35f, -0.75f, 0.55f}};
+        for (std::size_t transientIndex = 0;
+             transientIndex < transientPositions.size(); ++transientIndex) {
+            const auto transientSample = static_cast<std::size_t>(
+                static_cast<double>(transientOnlyBass.samples.size()) *
+                transientPositions[transientIndex]);
+            transientOnlyBass.samples[transientSample] =
+                transientAmplitudes[transientIndex];
+        }
+
+        bool transientOnlyRejected = true;
+        for (const auto hopSize : briefDipHopSizes) {
+            std::vector<BassNoteEvent> transientTimeline;
+            const bool timelineValid = transcribeBassNotes(
+                transientOnlyBass, bassWindowSamples, hopSize,
+                transientTimeline, bassError) && transientTimeline.empty();
+            transientOnlyRejected = transientOnlyRejected && timelineValid;
+        }
+        check(transientOnlyRejected,
+              "isolated broadband clicks in silence do not create sustained bass timeline events across hop sizes");
+
         // Invalid sample rates must be rejected before timestamp calculation,
         // and a failed call must leave the caller's previous timeline intact.
         MonoAnalysisBuffer invalidRateBass = bassSequence;
