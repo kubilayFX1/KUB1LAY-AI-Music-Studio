@@ -2529,6 +2529,39 @@ int main() {
                   static_cast<double>(bassWindowSamples) / sampleRate,
               "measured silent-gap duration remains consistent within one analysis window across hop sizes");
 
+        // Low-level deterministic noise in the silent region must not create a
+        // phantom bass event or merge two repeated notes into one.
+        MonoAnalysisBuffer noisySeparatedBass = separatedBass;
+        std::uint32_t silentNoiseState = 0x2468ACE1u;
+        const std::size_t noisyGapBegin = noteRegionSamples;
+        const std::size_t noisyGapEnd = noteRegionSamples + silentRegionSamples;
+        for (std::size_t i = noisyGapBegin; i < noisyGapEnd; ++i) {
+            silentNoiseState = silentNoiseState * 1664525u + 1013904223u;
+            const double noise =
+                (static_cast<double>((silentNoiseState >> 8) & 0xFFFFu) /
+                     32767.5 - 1.0) * 0.0015;
+            noisySeparatedBass.samples[i] = static_cast<float>(noise);
+        }
+
+        bool noisySilentGapValid = true;
+        for (const auto hopSize : separatedHopSizes) {
+            std::vector<BassNoteEvent> noisyGapTimeline;
+            const bool transcribed = transcribeBassNotes(
+                noisySeparatedBass, bassWindowSamples, hopSize,
+                noisyGapTimeline, bassError);
+            const bool remainsSeparated = transcribed &&
+                noisyGapTimeline.size() == 2 &&
+                noisyGapTimeline[0].midiNote == 40 &&
+                noisyGapTimeline[1].midiNote == 40 &&
+                noisyGapTimeline[0].endTimeSeconds <
+                    noisyGapTimeline[1].startTimeSeconds &&
+                std::isfinite(noisyGapTimeline[0].confidence) &&
+                std::isfinite(noisyGapTimeline[1].confidence);
+            noisySilentGapValid = noisySilentGapValid && remainsSeparated;
+        }
+        check(noisySilentGapValid,
+              "low-level noise in a silent gap does not create phantom bass events or merge repeated notes");
+
         // Confidence and analyzed-window accounting should remain valid as
         // the same phrase is evaluated with progressively denser hop sizes.
         std::array<float, 3> passingNoteConfidences = {};
