@@ -2562,6 +2562,56 @@ int main() {
         check(noisySilentGapValid,
               "low-level noise in a silent gap does not create phantom bass events or merge repeated notes");
 
+        // Quiet noise before and after an isolated bass phrase must not be
+        // transcribed as extra notes, and the detected event should stay close
+        // to the true phrase boundaries despite overlapping windows.
+        MonoAnalysisBuffer edgeNoiseBass;
+        edgeNoiseBass.sampleRate = sampleRate;
+        const std::size_t edgeSilenceSamples = bassWindowSamples * 2;
+        const std::size_t edgeNoteSamples = bassWindowSamples * 4;
+        edgeNoiseBass.samples.resize(edgeSilenceSamples * 2 + edgeNoteSamples);
+        std::uint32_t edgeNoiseState = 0x13579BDFu;
+        for (std::size_t i = 0; i < edgeNoiseBass.samples.size(); ++i) {
+            edgeNoiseState = edgeNoiseState * 1664525u + 1013904223u;
+            const double noise =
+                (static_cast<double>((edgeNoiseState >> 8) & 0xFFFFu) /
+                     32767.5 - 1.0) * 0.0015;
+            edgeNoiseBass.samples[i] = static_cast<float>(noise);
+        }
+        for (std::size_t i = 0; i < edgeNoteSamples; ++i) {
+            const double time = static_cast<double>(i) / sampleRate;
+            edgeNoiseBass.samples[edgeSilenceSamples + i] +=
+                static_cast<float>(0.65 * std::sin(
+                    2.0 * 3.141592653589793 * repeatedBassFrequency * time));
+        }
+
+        bool edgeNoiseTimelineValid = true;
+        for (const auto hopSize : separatedHopSizes) {
+            std::vector<BassNoteEvent> edgeTimeline;
+            const bool transcribed = transcribeBassNotes(
+                edgeNoiseBass, bassWindowSamples, hopSize, edgeTimeline,
+                bassError);
+            const double actualStart =
+                static_cast<double>(edgeSilenceSamples) / sampleRate;
+            const double actualEnd =
+                static_cast<double>(edgeSilenceSamples + edgeNoteSamples) /
+                sampleRate;
+            const bool onePhraseOnly = transcribed &&
+                edgeTimeline.size() == 1 &&
+                edgeTimeline.front().midiNote == 40 &&
+                edgeTimeline.front().startTimeSeconds >=
+                    actualStart - static_cast<double>(bassWindowSamples) /
+                                      sampleRate &&
+                edgeTimeline.front().startTimeSeconds <= actualStart &&
+                edgeTimeline.front().endTimeSeconds >= actualEnd &&
+                edgeTimeline.front().endTimeSeconds <=
+                    actualEnd + static_cast<double>(bassWindowSamples) /
+                                   sampleRate;
+            edgeNoiseTimelineValid = edgeNoiseTimelineValid && onePhraseOnly;
+        }
+        check(edgeNoiseTimelineValid,
+              "low-level noise at clip edges does not create phantom bass notes or significantly extend an isolated note");
+
         // Confidence and analyzed-window accounting should remain valid as
         // the same phrase is evaluated with progressively denser hop sizes.
         std::array<float, 3> passingNoteConfidences = {};
